@@ -1,0 +1,24 @@
+# Dependencies & virtualenvs
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+node_modules/
+dist/
+
+# Environment & secrets
+.env
+backend/.env
+frontend/.env
+
+# Local uploaded files & logs
+uploads/
+backend/uploads/
+*.log
+
+# IDE / OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
