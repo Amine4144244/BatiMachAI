@@ -1,0 +1,418 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { FileText, Plus, Save, Trash2, Upload } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
+import { apiFetch } from "@/lib/api";
+import { SupplierLayout } from "@/components/layout/SupplierLayout";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { Card, CardContent, CardHeader } from "@/components/ui/Card";
+import { Input, Select, Textarea } from "@/components/ui/Input";
+import { ErrorState, Skeleton } from "@/components/ui/StateBlocks";
+
+interface ZoneItem {
+  city: string;
+  region: string;
+  delivery_available: boolean;
+  estimated_delay_days: number | null;
+  min_order_note: string | null;
+}
+
+interface ProfileData {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  supplier_type: string;
+  city: string;
+  region: string;
+  address: string | null;
+  phone: string | null;
+  email: string | null;
+  website: string | null;
+  logo_file_id: string | null;
+  logo_url: string | null;
+  verification_status: string;
+  verification_notes: string | null;
+  payment_terms: string | null;
+  business_hours: string | null;
+  delivery_zones: ZoneItem[];
+  documents: {
+    id: string;
+    doc_type: string;
+    status: string;
+    original_filename: string;
+    download_url: string;
+  }[];
+}
+
+export function SupplierProfilePage() {
+  const queryClient = useQueryClient();
+  const { data, isLoading, isError, error, refetch } = useQuery({
+    queryKey: ["supplier", "profile"],
+    queryFn: () => apiFetch<ProfileData>("/api/supplier/profile"),
+  });
+
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+  const [supplierType, setSupplierType] = useState("grossiste");
+  const [city, setCity] = useState("");
+  const [region, setRegion] = useState("");
+  const [address, setAddress] = useState("");
+  const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
+  const [website, setWebsite] = useState("");
+  const [paymentTerms, setPaymentTerms] = useState("");
+  const [businessHours, setBusinessHours] = useState("");
+  const [zones, setZones] = useState<ZoneItem[]>([]);
+  const [docType, setDocType] = useState("rc");
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!data) return;
+    setName(data.name);
+    setDescription(data.description ?? "");
+    setSupplierType(data.supplier_type);
+    setCity(data.city);
+    setRegion(data.region);
+    setAddress(data.address ?? "");
+    setPhone(data.phone ?? "");
+    setEmail(data.email ?? "");
+    setWebsite(data.website ?? "");
+    setPaymentTerms(data.payment_terms ?? "");
+    setBusinessHours(data.business_hours ?? "");
+    setZones(data.delivery_zones);
+  }, [data]);
+
+  const saveMutation = useMutation({
+    mutationFn: () =>
+      apiFetch<ProfileData>("/api/supplier/profile", {
+        method: "PUT",
+        body: JSON.stringify({
+          name,
+          description: description || null,
+          supplier_type: supplierType,
+          city,
+          region,
+          address: address || null,
+          phone: phone || null,
+          email: email || null,
+          website: website || null,
+          payment_terms: paymentTerms || null,
+          business_hours: businessHours || null,
+          logo_file_id: data?.logo_file_id ?? null,
+          delivery_zones: zones.filter((z) => z.city.trim()),
+        }),
+      }),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(["supplier", "profile"], updated);
+      setSavedNotice("Profil et zones de livraison enregistrés.");
+    },
+  });
+
+  const handleUploadDoc = async (file: File) => {
+    setUploadError(null);
+    try {
+      const formData = new FormData();
+      formData.append("purpose", "supplier_doc");
+      formData.append("file", file);
+      const uploaded = await apiFetch<{ id: string }>("/api/files/upload", {
+        method: "POST",
+        body: formData,
+      });
+      await apiFetch("/api/supplier/documents", {
+        method: "POST",
+        body: JSON.stringify({ media_file_id: uploaded.id, doc_type: docType }),
+      });
+      await queryClient.invalidateQueries({ queryKey: ["supplier", "profile"] });
+      setSavedNotice("Document justificatif envoyé pour vérification.");
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : "Échec de l'envoi du document.");
+    }
+  };
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    setSavedNotice(null);
+    saveMutation.mutate();
+  };
+
+  return (
+    <SupplierLayout>
+      <div className="space-y-6">
+        <div>
+          <h1 className="font-heading text-2xl font-bold text-navy">Profil entreprise</h1>
+          <p className="mt-1 text-sm text-navy/70">
+            Mettez à jour vos coordonnées, zones de livraison et justificatifs officiels.
+          </p>
+        </div>
+
+        {isLoading && <Skeleton className="h-72 w-full" />}
+        {isError && (
+          <ErrorState
+            message={error instanceof Error ? error.message : "Erreur de chargement."}
+            onRetry={() => void refetch()}
+          />
+        )}
+
+        {data && (
+          <div className="grid gap-6 lg:grid-cols-[1.5fr_1fr] items-start">
+            <Card>
+              <CardHeader>
+                <h2 className="font-heading text-base font-bold text-navy">
+                  Informations générales &amp; Zones de livraison
+                </h2>
+              </CardHeader>
+              <CardContent>
+                <form onSubmit={handleSubmit} className="space-y-4">
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div>
+                      <label className="block text-xs font-medium text-navy mb-1">
+                        Raison sociale *
+                      </label>
+                      <Input required value={name} onChange={(e) => setName(e.target.value)} />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-navy mb-1">Type *</label>
+                      <Select
+                        value={supplierType}
+                        onChange={(e) => setSupplierType(e.target.value)}
+                      >
+                        <option value="grossiste">Grossiste</option>
+                        <option value="distributeur">Distributeur</option>
+                        <option value="fabricant">Fabricant</option>
+                        <option value="carriere">Carrière</option>
+                        <option value="importateur">Importateur</option>
+                      </Select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-navy mb-1">Description</label>
+                    <Textarea
+                      rows={3}
+                      value={description}
+                      onChange={(e) => setDescription(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div>
+                      <label className="block text-xs font-medium text-navy mb-1">Ville *</label>
+                      <Input required value={city} onChange={(e) => setCity(e.target.value)} />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-navy mb-1">Région *</label>
+                      <Input required value={region} onChange={(e) => setRegion(e.target.value)} />
+                    </div>
+                  </div>
+
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div>
+                      <label className="block text-xs font-medium text-navy mb-1">Téléphone</label>
+                      <Input value={phone} onChange={(e) => setPhone(e.target.value)} />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-navy mb-1">E-mail</label>
+                      <Input value={email} onChange={(e) => setEmail(e.target.value)} />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-navy mb-1">Adresse</label>
+                    <Input value={address} onChange={(e) => setAddress(e.target.value)} />
+                  </div>
+
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    <div>
+                      <label className="block text-xs font-medium text-navy mb-1">
+                        Conditions de paiement
+                      </label>
+                      <Input
+                        value={paymentTerms}
+                        onChange={(e) => setPaymentTerms(e.target.value)}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-navy mb-1">
+                        Horaires d&apos;ouverture
+                      </label>
+                      <Input
+                        value={businessHours}
+                        onChange={(e) => setBusinessHours(e.target.value)}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Delivery Zones */}
+                  <div className="border-t border-concrete pt-4 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold uppercase tracking-wide text-navy/70">
+                        Zones de livraison ({zones.length})
+                      </span>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          setZones((prev) => [
+                            ...prev,
+                            {
+                              city: "",
+                              region: region || "Casablanca-Settat",
+                              delivery_available: true,
+                              estimated_delay_days: 1,
+                              min_order_note: null,
+                            },
+                          ])
+                        }
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        Ajouter une zone
+                      </Button>
+                    </div>
+
+                    {zones.map((z, idx) => (
+                      <div
+                        key={idx}
+                        className="grid gap-2 sm:grid-cols-[1fr_1fr_90px_auto] items-center rounded-[10px] border border-concrete bg-offwhite p-2.5"
+                      >
+                        <Input
+                          value={z.city}
+                          onChange={(e) =>
+                            setZones((prev) =>
+                              prev.map((row, i) =>
+                                i === idx ? { ...row, city: e.target.value } : row,
+                              ),
+                            )
+                          }
+                          placeholder="Ville"
+                          className="h-8 text-xs bg-white"
+                        />
+                        <Input
+                          value={z.region}
+                          onChange={(e) =>
+                            setZones((prev) =>
+                              prev.map((row, i) =>
+                                i === idx ? { ...row, region: e.target.value } : row,
+                              ),
+                            )
+                          }
+                          placeholder="Région"
+                          className="h-8 text-xs bg-white"
+                        />
+                        <Input
+                          type="number"
+                          value={z.estimated_delay_days ?? ""}
+                          onChange={(e) =>
+                            setZones((prev) =>
+                              prev.map((row, i) =>
+                                i === idx
+                                  ? {
+                                      ...row,
+                                      estimated_delay_days: e.target.value
+                                        ? Number(e.target.value)
+                                        : null,
+                                    }
+                                  : row,
+                              ),
+                            )
+                          }
+                          placeholder="Délai (j)"
+                          className="h-8 text-xs bg-white tabular-nums"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setZones((prev) => prev.filter((_, i) => i !== idx))}
+                          className="p-1.5 text-navy/55 hover:text-error"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+
+                  {savedNotice && (
+                    <p className="text-xs font-medium text-success">{savedNotice}</p>
+                  )}
+
+                  <Button type="submit" variant="primary" disabled={saveMutation.isPending}>
+                    <Save className="h-4 w-4" />
+                    {saveMutation.isPending ? "Enregistrement..." : "Enregistrer le profil"}
+                  </Button>
+                </form>
+              </CardContent>
+            </Card>
+
+            {/* Verification Documents */}
+            <Card>
+              <CardHeader>
+                <div className="flex items-center justify-between">
+                  <h2 className="font-heading text-base font-bold text-navy">
+                    Documents de vérification
+                  </h2>
+                  <Badge variant={data.verification_status === "verified" ? "verified" : "pending"}>
+                    {data.verification_status}
+                  </Badge>
+                </div>
+                {data.verification_notes && (
+                  <p className="text-xs text-warning mt-1">{data.verification_notes}</p>
+                )}
+              </CardHeader>
+              <CardContent className="space-y-4 text-xs">
+                <div className="space-y-2">
+                  <label className="block font-medium text-navy">Type de document</label>
+                  <Select value={docType} onChange={(e) => setDocType(e.target.value)}>
+                    <option value="rc">Registre de Commerce (RC)</option>
+                    <option value="ice">Identifiant Commun de l&apos;Entreprise (ICE)</option>
+                    <option value="patente">Patente</option>
+                    <option value="autre">Autre justificatif</option>
+                  </Select>
+                  <label className="flex items-center justify-center gap-2 rounded-[10px] border border-dashed border-navy/30 bg-offwhite px-4 py-4 font-medium text-navy hover:border-orange cursor-pointer">
+                    <Upload className="h-4 w-4 text-orange" />
+                    <span>Déposer un PDF ou image (max 10 Mo)</span>
+                    <input
+                      type="file"
+                      accept=".pdf,.png,.jpg,.jpeg,.webp"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) void handleUploadDoc(f);
+                      }}
+                    />
+                  </label>
+                  {uploadError && <p className="text-error font-medium">{uploadError}</p>}
+                </div>
+
+                <div className="divide-y divide-concrete border-t border-concrete pt-2">
+                  {data.documents.length === 0 ? (
+                    <p className="py-2 text-navy/65">Aucun document déposé.</p>
+                  ) : (
+                    data.documents.map((doc) => (
+                      <div key={doc.id} className="flex items-center justify-between py-2.5">
+                        <div className="flex items-center gap-2 truncate">
+                          <FileText className="h-4 w-4 shrink-0 text-orange" />
+                          <div className="truncate">
+                            <div className="font-medium text-navy truncate">
+                              {doc.original_filename}
+                            </div>
+                            <div className="uppercase text-[10px] text-navy/60">
+                              {doc.doc_type}
+                            </div>
+                          </div>
+                        </div>
+                        <Badge variant={doc.status === "approved" ? "verified" : "neutral"}>
+                          {doc.status}
+                        </Badge>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        )}
+      </div>
+    </SupplierLayout>
+  );
+}

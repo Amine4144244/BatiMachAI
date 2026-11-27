@@ -1,0 +1,210 @@
+export interface UserProfile {
+  id: string;
+  email: string;
+  full_name: string;
+  phone: string | null;
+  city: string | null;
+  role: "buyer" | "supplier" | "admin";
+  is_active: boolean;
+  email_verified: boolean;
+  created_at: string;
+}
+
+export interface AuthResponse {
+  access_token: string;
+  refresh_token: string;
+  token_type: string;
+  claimed_conversations: number;
+  user: UserProfile;
+}
+
+const TOKEN_STORAGE_KEY = "batimatch_access_token";
+
+export function getStoredAccessToken(): string | null {
+  return localStorage.getItem(TOKEN_STORAGE_KEY);
+}
+
+export function setStoredAccessToken(token: string | null): void {
+  if (token) {
+    localStorage.setItem(TOKEN_STORAGE_KEY, token);
+  } else {
+    localStorage.removeItem(TOKEN_STORAGE_KEY);
+  }
+}
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function parseErrorMessage(res: Response): Promise<string> {
+  try {
+    const data = await res.json();
+    if (typeof data?.detail === "string") return data.detail;
+    if (Array.isArray(data?.detail) && data.detail[0]?.msg) return data.detail[0].msg;
+  } catch {
+    // ignore JSON parse failure
+  }
+  return `Erreur serveur (${res.status})`;
+}
+
+export async function apiFetch<T>(
+  path: string,
+  options: RequestInit & { skipAuthRetry?: boolean } = {},
+): Promise<T> {
+  const { skipAuthRetry, headers, ...rest } = options;
+  const token = getStoredAccessToken();
+  const reqHeaders = new Headers(headers);
+
+  if (!(rest.body instanceof FormData) && !reqHeaders.has("Content-Type")) {
+    reqHeaders.set("Content-Type", "application/json");
+  }
+  if (token && !reqHeaders.has("Authorization")) {
+    reqHeaders.set("Authorization", `Bearer ${token}`);
+  }
+
+  const res = await fetch(path, {
+    ...rest,
+    headers: reqHeaders,
+    credentials: "include",
+  });
+
+  if (res.status === 401 && !skipAuthRetry && !path.startsWith("/api/auth/")) {
+    const refreshRes = await fetch("/api/auth/refresh", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    if (refreshRes.ok) {
+      const refreshed: AuthResponse = await refreshRes.json();
+      setStoredAccessToken(refreshed.access_token);
+      return apiFetch<T>(path, { ...options, skipAuthRetry: true });
+    }
+    setStoredAccessToken(null);
+  }
+
+  if (!res.ok) {
+    throw new ApiError(res.status, await parseErrorMessage(res));
+  }
+
+  if (res.status === 204) {
+    return undefined as T;
+  }
+  return res.json() as Promise<T>;
+}
+
+export interface CategoryPublic {
+  id: string;
+  slug: string;
+  name_fr: string;
+  name_ar: string | null;
+  description_fr: string | null;
+  sort_order: number;
+  product_count: number;
+}
+
+export interface ProductSummaryPublic {
+  id: string;
+  name: string;
+  slug: string;
+  category_slug: string;
+  category_name: string;
+  unit: string;
+  min_order_qty: string;
+  price_confirmed: boolean;
+  unit_price: string | null;
+  currency: string;
+  availability_status: "in_stock" | "on_order" | "out_of_stock" | "unconfirmed";
+  specifications: Record<string, string | number | boolean>;
+}
+
+export interface SupplierSummaryPublic {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  supplier_type: string;
+  city: string;
+  region: string;
+  verification_status: string;
+  is_verified: boolean;
+  delivery_cities: string[];
+  categories: string[];
+  product_previews: ProductSummaryPublic[];
+}
+
+export interface PaginatedSuppliersResponse {
+  items: SupplierSummaryPublic[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface DeliveryZonePublic {
+  id: string;
+  city: string;
+  region: string;
+  delivery_available: boolean;
+  estimated_delay_days: number | null;
+  min_order_note: string | null;
+}
+
+export interface SupplierDetailPublic {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  supplier_type: string;
+  city: string;
+  region: string;
+  address: string | null;
+  phone: string | null;
+  email: string | null;
+  website: string | null;
+  verification_status: string;
+  is_verified: boolean;
+  payment_terms: string | null;
+  business_hours: string | null;
+  delivery_zones: DeliveryZonePublic[];
+  categories: CategoryPublic[];
+  products: ProductSummaryPublic[];
+}
+
+export interface MaterialItemPublic {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  specifications: Record<string, string | number | boolean>;
+  unit: string;
+  min_order_qty: string;
+  price_confirmed: boolean;
+  unit_price: string | null;
+  currency: string;
+  availability_status: "in_stock" | "on_order" | "out_of_stock" | "unconfirmed";
+  price_updated_at: string | null;
+  category_slug: string;
+  category_name: string;
+  supplier_id: string;
+  supplier_name: string;
+  supplier_slug: string;
+  supplier_city: string;
+  supplier_verified: boolean;
+}
+
+export interface PaginatedMaterialsResponse {
+  items: MaterialItemPublic[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface PublicMetaResponse {
+  cities: string[];
+  regions: string[];
+  supplier_types: string[];
+}

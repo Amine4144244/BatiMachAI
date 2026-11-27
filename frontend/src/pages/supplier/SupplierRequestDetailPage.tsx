@@ -1,0 +1,391 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft, Calendar, CheckCircle2, MapPin } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
+import { Link, useParams } from "react-router-dom";
+import { apiFetch } from "@/lib/api";
+import { SupplierLayout } from "@/components/layout/SupplierLayout";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { Card, CardContent, CardHeader } from "@/components/ui/Card";
+import { Input, Textarea } from "@/components/ui/Input";
+import { ErrorState, Skeleton } from "@/components/ui/StateBlocks";
+
+interface RequestDetail {
+  invitation_id: string;
+  invitation_status: string;
+  rfq_id: string;
+  rfq_reference: string;
+  title: string;
+  delivery_city: string;
+  delivery_address: string | null;
+  delivery_required: boolean;
+  deadline_date: string | null;
+  notes: string | null;
+  rfq_status: string;
+  items: {
+    id: string;
+    product_name: string;
+    quantity: number;
+    unit: string;
+  }[];
+  existing_quotation: {
+    id: string;
+    reference: string;
+    subtotal_ht: string;
+    delivery_fee: string;
+    tax_rate: string;
+    tax_amount: string;
+    total_ttc: string;
+    currency: string;
+    delivery_lead_days: number | null;
+    valid_until: string | null;
+    status: string;
+  } | null;
+}
+
+interface QuoteLineState {
+  rfq_item_id: string;
+  description: string;
+  quantity: number;
+  unit: string;
+  unit_price: string;
+}
+
+export function SupplierRequestDetailPage() {
+  const { rfqId } = useParams<{ rfqId: string }>();
+  const queryClient = useQueryClient();
+
+  const { data, isLoading, isError, error, refetch } = useQuery({
+    queryKey: ["supplier", "request", rfqId],
+    queryFn: () => apiFetch<RequestDetail>(`/api/supplier/requests/${rfqId}`),
+    enabled: Boolean(rfqId),
+  });
+
+  const [lines, setLines] = useState<QuoteLineState[]>([]);
+  const [deliveryFee, setDeliveryFee] = useState("0");
+  const [taxRate, setTaxRate] = useState("20");
+  const [leadDays, setLeadDays] = useState("2");
+  const [validUntil, setValidUntil] = useState("");
+  const [notes, setNotes] = useState("");
+
+  useEffect(() => {
+    if (!data) return;
+    setLines(
+      data.items.map((it) => ({
+        rfq_item_id: it.id,
+        description: it.product_name,
+        quantity: it.quantity,
+        unit: it.unit,
+        unit_price: "",
+      })),
+    );
+  }, [data]);
+
+  const submitMutation = useMutation({
+    mutationFn: () =>
+      apiFetch(`/api/supplier/requests/${rfqId}/quotation`, {
+        method: "POST",
+        body: JSON.stringify({
+          items: lines.map((l) => ({
+            rfq_item_id: l.rfq_item_id,
+            description: l.description,
+            quantity: l.quantity,
+            unit: l.unit,
+            unit_price: Number(l.unit_price),
+          })),
+          delivery_fee: Number(deliveryFee) || 0,
+          tax_rate: Number(taxRate) || 0,
+          delivery_lead_days: leadDays ? Number(leadDays) : null,
+          valid_until: validUntil || null,
+          notes: notes || null,
+        }),
+      }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["supplier", "request", rfqId] });
+      await queryClient.invalidateQueries({ queryKey: ["supplier", "requests"] });
+      await queryClient.invalidateQueries({ queryKey: ["supplier", "quotations"] });
+      await queryClient.invalidateQueries({ queryKey: ["supplier", "overview"] });
+    },
+  });
+
+  const declineMutation = useMutation({
+    mutationFn: () =>
+      apiFetch(`/api/supplier/requests/${rfqId}/decline`, { method: "POST" }),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["supplier", "request", rfqId] });
+      await queryClient.invalidateQueries({ queryKey: ["supplier", "requests"] });
+    },
+  });
+
+  const subtotal = lines.reduce(
+    (acc, l) => acc + (Number(l.quantity) || 0) * (Number(l.unit_price) || 0),
+    0,
+  );
+  const fee = Number(deliveryFee) || 0;
+  const tvaRate = Number(taxRate) || 0;
+  const tvaAmount = ((subtotal + fee) * tvaRate) / 100;
+  const totalTtc = subtotal + fee + tvaAmount;
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    submitMutation.mutate();
+  };
+
+  return (
+    <SupplierLayout>
+      <div className="space-y-6">
+        <Link
+          to="/supplier/requests"
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-navy/75 hover:text-navy"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Retour aux demandes reçues
+        </Link>
+
+        {isLoading && <Skeleton className="h-64 w-full" />}
+        {isError && (
+          <ErrorState
+            message={error instanceof Error ? error.message : "Demande inaccessible."}
+            onRetry={() => void refetch()}
+          />
+        )}
+
+        {data && (
+          <>
+            <Card>
+              <CardContent className="p-6 space-y-3">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <span className="text-xs font-bold text-orange tabular-nums">
+                    {data.rfq_reference}
+                  </span>
+                  <Badge variant="neutral">{data.invitation_status}</Badge>
+                </div>
+                <h1 className="font-heading text-2xl font-bold text-navy">{data.title}</h1>
+                <div className="flex flex-wrap gap-4 text-xs text-navy/75">
+                  <span className="inline-flex items-center gap-1">
+                    <MapPin className="h-3.5 w-3.5 text-orange" />
+                    {data.delivery_city}
+                    {data.delivery_address ? ` — ${data.delivery_address}` : ""}
+                  </span>
+                  <span>
+                    {data.delivery_required ? "Livraison souhaitée" : "Retrait possible"}
+                  </span>
+                  {data.deadline_date && (
+                    <span className="inline-flex items-center gap-1">
+                      <Calendar className="h-3.5 w-3.5" />
+                      Échéance : {data.deadline_date}
+                    </span>
+                  )}
+                </div>
+                {data.notes && <p className="text-xs text-navy/80">{data.notes}</p>}
+              </CardContent>
+            </Card>
+
+            {data.existing_quotation ? (
+              <Card className="border-success/40">
+                <CardHeader>
+                  <div className="flex items-center gap-2 text-sm font-bold text-success">
+                    <CheckCircle2 className="h-4 w-4" />
+                    Devis déjà soumis : {data.existing_quotation.reference}
+                  </div>
+                </CardHeader>
+                <CardContent className="grid gap-3 sm:grid-cols-4 text-xs">
+                  <div>
+                    Sous-total HT :{" "}
+                    <strong className="tabular-nums">
+                      {data.existing_quotation.subtotal_ht} {data.existing_quotation.currency}
+                    </strong>
+                  </div>
+                  <div>
+                    Livraison :{" "}
+                    <strong className="tabular-nums">
+                      {data.existing_quotation.delivery_fee} {data.existing_quotation.currency}
+                    </strong>
+                  </div>
+                  <div>
+                    TVA ({data.existing_quotation.tax_rate}%) :{" "}
+                    <strong className="tabular-nums">
+                      {data.existing_quotation.tax_amount} {data.existing_quotation.currency}
+                    </strong>
+                  </div>
+                  <div>
+                    Total TTC :{" "}
+                    <strong className="tabular-nums text-navy">
+                      {data.existing_quotation.total_ttc} {data.existing_quotation.currency}
+                    </strong>
+                  </div>
+                </CardContent>
+              </Card>
+            ) : data.invitation_status === "declined" ? (
+              <Card>
+                <CardContent className="p-6 text-sm text-navy/75">
+                  Vous avez décliné cette demande de devis.
+                </CardContent>
+              </Card>
+            ) : (
+              <Card>
+                <CardHeader>
+                  <h2 className="font-heading text-lg font-bold text-navy">
+                    Préparer et soumettre un devis
+                  </h2>
+                </CardHeader>
+                <CardContent>
+                  <form onSubmit={handleSubmit} className="space-y-5">
+                    <div className="space-y-3">
+                      {lines.map((l, idx) => {
+                        const lineTotal = (Number(l.quantity) || 0) * (Number(l.unit_price) || 0);
+                        return (
+                          <div
+                            key={l.rfq_item_id}
+                            className="grid gap-3 sm:grid-cols-[1.5fr_110px_140px_130px] items-center rounded-[10px] border border-concrete bg-offwhite p-3 text-xs"
+                          >
+                            <div>
+                              <div className="font-semibold text-navy">{l.description}</div>
+                              <div className="text-navy/65">Unité : {l.unit}</div>
+                            </div>
+                            <div className="tabular-nums font-medium text-navy">
+                              Qté : {l.quantity}
+                            </div>
+                            <div>
+                              <Input
+                                type="number"
+                                step="0.01"
+                                min="0.01"
+                                required
+                                value={l.unit_price}
+                                onChange={(e) =>
+                                  setLines((prev) =>
+                                    prev.map((row, i) =>
+                                      i === idx ? { ...row, unit_price: e.target.value } : row,
+                                    ),
+                                  )
+                                }
+                                placeholder="Prix unit. HT"
+                                className="h-8 bg-white tabular-nums"
+                              />
+                            </div>
+                            <div className="text-right font-semibold tabular-nums text-navy">
+                              {lineTotal.toFixed(2)} MAD
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="grid gap-4 sm:grid-cols-4">
+                      <div>
+                        <label className="block text-xs font-medium text-navy mb-1">
+                          Frais livraison HT (MAD)
+                        </label>
+                        <Input
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          value={deliveryFee}
+                          onChange={(e) => setDeliveryFee(e.target.value)}
+                          className="tabular-nums"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-navy mb-1">
+                          TVA (%)
+                        </label>
+                        <Input
+                          type="number"
+                          step="0.1"
+                          min="0"
+                          max="100"
+                          value={taxRate}
+                          onChange={(e) => setTaxRate(e.target.value)}
+                          className="tabular-nums"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-navy mb-1">
+                          Délai livraison (jours)
+                        </label>
+                        <Input
+                          type="number"
+                          min="0"
+                          value={leadDays}
+                          onChange={(e) => setLeadDays(e.target.value)}
+                          className="tabular-nums"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-navy mb-1">
+                          Validité du devis
+                        </label>
+                        <Input
+                          type="date"
+                          value={validUntil}
+                          onChange={(e) => setValidUntil(e.target.value)}
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-medium text-navy mb-1">
+                        Conditions / remarques
+                      </label>
+                      <Textarea
+                        rows={2}
+                        value={notes}
+                        onChange={(e) => setNotes(e.target.value)}
+                        placeholder="Précisions transport, déchargement, paiement..."
+                      />
+                    </div>
+
+                    {/* Deterministic preview summary */}
+                    <div className="rounded-[12px] border border-concrete bg-offwhite p-4 grid gap-2 sm:grid-cols-4 text-xs">
+                      <div>
+                        Sous-total HT :{" "}
+                        <strong className="tabular-nums">{subtotal.toFixed(2)} MAD</strong>
+                      </div>
+                      <div>
+                        Livraison : <strong className="tabular-nums">{fee.toFixed(2)} MAD</strong>
+                      </div>
+                      <div>
+                        TVA ({tvaRate}%) :{" "}
+                        <strong className="tabular-nums">{tvaAmount.toFixed(2)} MAD</strong>
+                      </div>
+                      <div className="text-sm font-bold text-navy">
+                        Total TTC : <span className="tabular-nums">{totalTtc.toFixed(2)} MAD</span>
+                      </div>
+                    </div>
+
+                    {submitMutation.isError && (
+                      <p className="text-xs font-medium text-error">
+                        {submitMutation.error instanceof Error
+                          ? submitMutation.error.message
+                          : "Erreur lors de l'envoi du devis."}
+                      </p>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={declineMutation.isPending}
+                        onClick={() => void declineMutation.mutate()}
+                      >
+                        Décliner la demande
+                      </Button>
+                      <Button
+                        type="submit"
+                        variant="primary"
+                        disabled={submitMutation.isPending}
+                      >
+                        {submitMutation.isPending ? "Envoi..." : "Envoyer le devis"}
+                      </Button>
+                    </div>
+                  </form>
+                </CardContent>
+              </Card>
+            )}
+          </>
+        )}
+      </div>
+    </SupplierLayout>
+  );
+}
