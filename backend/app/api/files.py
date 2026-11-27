@@ -1,0 +1,116 @@
+import uuid
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi.responses import FileResponse
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_current_user, get_optional_user
+from app.core.database import get_db
+from app.models.catalogue import SupplierDocument, SupplierMember
+from app.models.identity import MediaFile, User, UserRole
+from app.schemas.files import MediaFileResponse
+from app.services.storage import StorageService, get_storage_service
+
+router = APIRouter(prefix="/api/files", tags=["files"])
+
+
+@router.post("/upload", response_model=MediaFileResponse, status_code=status.HTTP_201_CREATED)
+async def upload_file(
+    purpose: str = Form(...),
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    storage: StorageService = Depends(get_storage_service),
+):
+    content = await file.read()
+    stored = storage.save(
+        purpose=purpose,
+        filename=file.filename or "fichier",
+        content=content,
+        claimed_mime=file.content_type,
+    )
+
+    file_id = uuid.uuid4()
+    url = f"/uploads/{stored.storage_key}" if stored.is_public else f"/api/files/{file_id}"
+
+    media = MediaFile(
+        id=file_id,
+        uploaded_by_user_id=current_user.id,
+        purpose=purpose,
+        is_public=stored.is_public,
+        original_filename=stored.original_filename,
+        storage_key=stored.storage_key,
+        url=url,
+        mime_type=stored.mime_type,
+        size_bytes=stored.size_bytes,
+    )
+    db.add(media)
+    db.commit()
+    db.refresh(media)
+    return MediaFileResponse.model_validate(media)
+
+
+def _user_can_access_private_file(db: Session, media: MediaFile, user: User | None) -> bool:
+    if not user:
+        return False
+    if user.role == UserRole.ADMIN or media.uploaded_by_user_id == user.id:
+        return True
+    if media.purpose == "supplier_doc":
+        doc = db.scalar(select(SupplierDocument).where(SupplierDocument.media_file_id == media.id))
+        if doc:
+            member = db.scalar(
+                select(SupplierMember).where(
+                    SupplierMember.supplier_id == doc.supplier_id,
+                    SupplierMember.user_id == user.id,
+                )
+            )
+            if member:
+                return True
+    return False
+
+
+@router.get("/{file_id}")
+def download_file(
+    file_id: uuid.UUID,
+    current_user: User | None = Depends(get_optional_user),
+    db: Session = Depends(get_db),
+    storage: StorageService = Depends(get_storage_service),
+):
+    media = db.scalar(select(MediaFile).where(MediaFile.id == file_id))
+    if not media:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Fichier introuvable.")
+
+    if not media.is_public and not _user_can_access_private_file(db, media, current_user):
+        status_code = status.HTTP_401_UNAUTHORIZED if not current_user else status.HTTP_403_FORBIDDEN
+        raise HTTPException(status_code=status_code, detail="Accès refusé à ce fichier.")
+
+    path = storage.resolve_path(media.storage_key)
+    if not path.exists():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Fichier absent du disque.")
+
+    return FileResponse(
+        path=path,
+        media_type=media.mime_type,
+        filename=media.original_filename,
+    )
+
+
+@router.delete("/{file_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_file(
+    file_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    storage: StorageService = Depends(get_storage_service),
+):
+    media = db.scalar(select(MediaFile).where(MediaFile.id == file_id))
+    if not media:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Fichier introuvable.")
+
+    if current_user.role != UserRole.ADMIN and media.uploaded_by_user_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Suppression non autorisée.")
+
+    storage_key = media.storage_key
+    db.delete(media)
+    db.commit()
+    storage.delete(storage_key)

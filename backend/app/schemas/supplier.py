@@ -1,0 +1,207 @@
+import uuid
+from datetime import date, datetime
+from decimal import Decimal
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.models.catalogue import AvailabilityStatus, VerificationStatus
+from app.models.procurement import InvitationStatus, QuotationStatus, RFQStatus
+
+
+class DeliveryZoneInput(BaseModel):
+    city: str = Field(min_length=2, max_length=100)
+    region: str = Field(min_length=2, max_length=120)
+    delivery_available: bool = True
+    estimated_delay_days: int | None = Field(default=None, ge=0, le=60)
+    min_order_note: str | None = Field(default=None, max_length=255)
+
+
+class DeliveryZoneResponse(DeliveryZoneInput):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+
+
+class SupplierProfileUpdateRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
+    supplier_type: str = Field(min_length=2, max_length=64)
+    city: str = Field(min_length=2, max_length=100)
+    region: str = Field(min_length=2, max_length=120)
+    address: str | None = Field(default=None, max_length=300)
+    phone: str | None = Field(default=None, max_length=40)
+    email: str | None = Field(default=None, max_length=255)
+    website: str | None = Field(default=None, max_length=255)
+    payment_terms: str | None = Field(default=None, max_length=255)
+    business_hours: str | None = Field(default=None, max_length=255)
+    logo_file_id: uuid.UUID | None = None
+    delivery_zones: list[DeliveryZoneInput] = Field(default_factory=list)
+
+
+class SupplierDocumentInput(BaseModel):
+    media_file_id: uuid.UUID
+    doc_type: str = Field(min_length=2, max_length=40)
+
+
+class SupplierDocumentResponse(BaseModel):
+    id: uuid.UUID
+    media_file_id: uuid.UUID
+    doc_type: str
+    status: str
+    review_note: str | None
+    original_filename: str
+    download_url: str
+    created_at: datetime
+
+
+class SupplierProfileResponse(BaseModel):
+    id: uuid.UUID
+    name: str
+    slug: str
+    description: str | None
+    supplier_type: str
+    city: str
+    region: str
+    address: str | None
+    phone: str | None
+    email: str | None
+    website: str | None
+    logo_file_id: uuid.UUID | None
+    logo_url: str | None
+    verification_status: VerificationStatus
+    verification_notes: str | None
+    payment_terms: str | None
+    business_hours: str | None
+    delivery_zones: list[DeliveryZoneResponse]
+    documents: list[SupplierDocumentResponse]
+
+
+class SupplierProductInput(BaseModel):
+    category_slug: str = Field(min_length=1, max_length=100)
+    name: str = Field(min_length=2, max_length=220)
+    description: str | None = Field(default=None, max_length=2000)
+    specifications: dict = Field(default_factory=dict)
+    unit: str = Field(min_length=1, max_length=50)
+    min_order_qty: Decimal = Field(default=Decimal("1"), gt=0)
+    price_confirmed: bool = False
+    unit_price: Decimal | None = Field(default=None, gt=0)
+    availability_status: AvailabilityStatus = AvailabilityStatus.IN_STOCK
+    stock_quantity: Decimal | None = Field(default=None, ge=0)
+    image_file_id: uuid.UUID | None = None
+    is_active: bool = True
+
+
+class SupplierProductResponse(BaseModel):
+    id: uuid.UUID
+    category_id: uuid.UUID
+    category_slug: str
+    category_name: str
+    name: str
+    slug: str
+    description: str | None
+    specifications: dict
+    unit: str
+    min_order_qty: Decimal
+    price_confirmed: bool
+    unit_price: Decimal | None
+    currency: str
+    availability_status: AvailabilityStatus
+    stock_quantity: Decimal | None
+    image_file_id: uuid.UUID | None
+    image_url: str | None
+    price_updated_at: datetime | None
+    is_active: bool
+    updated_at: datetime
+
+
+class SupplierInvitationSummary(BaseModel):
+    invitation_id: uuid.UUID
+    rfq_id: uuid.UUID
+    rfq_reference: str
+    rfq_title: str
+    items_summary: str
+    delivery_city: str
+    deadline_date: date | None
+    invitation_status: InvitationStatus
+    rfq_status: RFQStatus
+    created_at: datetime
+
+
+class QuotationLineInput(BaseModel):
+    rfq_item_id: uuid.UUID | None = None
+    product_id: uuid.UUID | None = None
+    description: str = Field(min_length=1, max_length=220)
+    quantity: Decimal = Field(gt=0)
+    unit: str = Field(min_length=1, max_length=50)
+    unit_price: Decimal = Field(gt=0)
+
+
+class SubmitQuotationRequest(BaseModel):
+    items: list[QuotationLineInput] = Field(min_length=1)
+    delivery_fee: Decimal = Field(default=Decimal("0"), ge=0)
+    tax_rate: Decimal = Field(default=Decimal("20.00"), ge=0, le=100)
+    delivery_lead_days: int | None = Field(default=None, ge=0, le=365)
+    valid_until: date | None = None
+    notes: str | None = Field(default=None, max_length=2000)
+
+
+class SupplierQuotationResponse(BaseModel):
+    id: uuid.UUID
+    rfq_id: uuid.UUID
+    rfq_reference: str
+    rfq_title: str
+    delivery_city: str
+    reference: str
+    subtotal_ht: Decimal
+    delivery_fee: Decimal
+    tax_rate: Decimal
+    tax_amount: Decimal
+    total_ttc: Decimal
+    currency: str
+    delivery_lead_days: int | None
+    valid_until: date | None
+    notes: str | None
+    status: QuotationStatus
+    submitted_at: datetime
+    items: list[dict]
+
+
+class SupplierRequestDetailResponse(BaseModel):
+    invitation_id: uuid.UUID
+    invitation_status: InvitationStatus
+    rfq_id: uuid.UUID
+    rfq_reference: str
+    title: str
+    delivery_city: str
+    delivery_address: str | None
+    delivery_required: bool
+    deadline_date: date | None
+    notes: str | None
+    rfq_status: RFQStatus
+    created_at: datetime
+    items: list[dict]
+    existing_quotation: SupplierQuotationResponse | None
+
+
+class SupplierOverviewResponse(BaseModel):
+    supplier_name: str
+    supplier_slug: str
+    verification_status: VerificationStatus
+    profile_completion_pct: int
+    incoming_rfqs_count: int
+    pending_responses_count: int
+    submitted_quotations_count: int
+    accepted_quotations_count: int
+    products_count: int
+    unconfirmed_price_products_count: int
+    recent_requests: list[SupplierInvitationSummary]
+    recent_quotations: list[SupplierQuotationResponse]
+
+
+class SupplierAnalyticsResponse(BaseModel):
+    total_invitations: int
+    responded_invitations: int
+    response_rate_pct: float
+    avg_response_hours: float | None
+    submitted_quotations: int
+    accepted_quotations: int
+    conversion_rate_pct: float
+    accepted_volume_mad: Decimal

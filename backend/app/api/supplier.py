@@ -1,0 +1,774 @@
+import re
+import unicodedata
+import uuid
+from datetime import datetime, timezone
+from decimal import Decimal, ROUND_HALF_UP
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import select
+from sqlalchemy.orm import Session, selectinload
+
+from app.api.deps import require_supplier
+from app.core.database import get_db
+from app.models.catalogue import (
+    Category,
+    Product,
+    Supplier,
+    SupplierDeliveryZone,
+    SupplierDocument,
+    SupplierMember,
+    VerificationStatus,
+)
+from app.models.identity import MediaFile, User
+from app.models.operations import Notification
+from app.models.procurement import (
+    InvitationStatus,
+    Quotation,
+    QuotationItem,
+    QuotationStatus,
+    RFQ,
+    RFQInvitation,
+    RFQStatus,
+)
+from app.schemas.supplier import (
+    DeliveryZoneResponse,
+    SubmitQuotationRequest,
+    SupplierAnalyticsResponse,
+    SupplierDocumentInput,
+    SupplierDocumentResponse,
+    SupplierInvitationSummary,
+    SupplierOverviewResponse,
+    SupplierProductInput,
+    SupplierProductResponse,
+    SupplierProfileResponse,
+    SupplierProfileUpdateRequest,
+    SupplierQuotationResponse,
+    SupplierRequestDetailResponse,
+)
+
+router = APIRouter(prefix="/api/supplier", tags=["supplier"])
+
+
+def _slugify(text: str) -> str:
+    norm = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+    return re.sub(r"[^a-zA-Z0-9]+", "-", norm.lower()).strip("-") or "produit"
+
+
+def _resolve_supplier(db: Session, user: User) -> Supplier:
+    membership = db.scalar(
+        select(SupplierMember).where(SupplierMember.user_id == user.id)
+    )
+    if not membership:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Aucun profil fournisseur associé à ce compte.",
+        )
+    supplier = db.scalar(
+        select(Supplier)
+        .where(Supplier.id == membership.supplier_id)
+        .options(
+            selectinload(Supplier.delivery_zones),
+            selectinload(Supplier.documents),
+            selectinload(Supplier.products).selectinload(Product.category),
+        )
+    )
+    if not supplier:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Profil fournisseur introuvable.",
+        )
+    return supplier
+
+
+def calculate_quotation_totals(payload: SubmitQuotationRequest) -> tuple[Decimal, Decimal, Decimal, list[Decimal]]:
+    """Deterministically compute line totals, HT subtotal, TVA, and TTC total."""
+    line_totals: list[Decimal] = []
+    for it in payload.items:
+        lt = (it.quantity * it.unit_price).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        line_totals.append(lt)
+
+    subtotal_ht = sum(line_totals, Decimal("0.00")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    delivery_fee = payload.delivery_fee.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    taxable_base = subtotal_ht + delivery_fee
+    tax_amount = (taxable_base * payload.tax_rate / Decimal("100")).quantize(
+        Decimal("0.01"), rounding=ROUND_HALF_UP
+    )
+    total_ttc = (taxable_base + tax_amount).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    return subtotal_ht, tax_amount, total_ttc, line_totals
+
+
+def _serialize_quotation(q: Quotation) -> SupplierQuotationResponse:
+    return SupplierQuotationResponse(
+        id=q.id,
+        rfq_id=q.rfq_id,
+        rfq_reference=q.rfq.reference,
+        rfq_title=q.rfq.title,
+        delivery_city=q.rfq.delivery_city,
+        reference=q.reference,
+        subtotal_ht=q.subtotal_ht,
+        delivery_fee=q.delivery_fee,
+        tax_rate=q.tax_rate,
+        tax_amount=q.tax_amount,
+        total_ttc=q.total_ttc,
+        currency=q.currency,
+        delivery_lead_days=q.delivery_lead_days,
+        valid_until=q.valid_until,
+        notes=q.notes,
+        status=q.status,
+        submitted_at=q.submitted_at,
+        items=[
+            {
+                "id": str(it.id),
+                "rfq_item_id": str(it.rfq_item_id) if it.rfq_item_id else None,
+                "description": it.description,
+                "quantity": float(it.quantity),
+                "unit": it.unit,
+                "unit_price": float(it.unit_price),
+                "line_total": float(it.line_total),
+            }
+            for it in q.items
+        ],
+    )
+
+
+def _serialize_product(db: Session, p: Product) -> SupplierProductResponse:
+    image_url = None
+    if p.image_file_id:
+        media = db.scalar(select(MediaFile).where(MediaFile.id == p.image_file_id))
+        image_url = media.url if media else None
+    return SupplierProductResponse(
+        id=p.id,
+        category_id=p.category_id,
+        category_slug=p.category.slug,
+        category_name=p.category.name_fr,
+        name=p.name,
+        slug=p.slug,
+        description=p.description,
+        specifications=p.specifications or {},
+        unit=p.unit,
+        min_order_qty=p.min_order_qty,
+        price_confirmed=p.price_confirmed,
+        unit_price=p.unit_price if p.price_confirmed else None,
+        currency=p.currency,
+        availability_status=p.availability_status,
+        stock_quantity=p.stock_quantity,
+        image_file_id=p.image_file_id,
+        image_url=image_url,
+        price_updated_at=p.price_updated_at,
+        is_active=p.is_active,
+        updated_at=p.updated_at,
+    )
+
+
+@router.get("/overview", response_model=SupplierOverviewResponse)
+def get_supplier_overview(
+    current_user: User = Depends(require_supplier),
+    db: Session = Depends(get_db),
+):
+    sup = _resolve_supplier(db, current_user)
+
+    checks = [
+        bool(sup.description),
+        bool(sup.phone),
+        bool(sup.address),
+        bool(sup.payment_terms),
+        len(sup.delivery_zones) > 0,
+        len([p for p in sup.products if p.is_active]) > 0,
+        len(sup.documents) > 0,
+    ]
+    completion = round((sum(1 for c in checks if c) / len(checks)) * 100)
+
+    invitations = db.scalars(
+        select(RFQInvitation)
+        .where(RFQInvitation.supplier_id == sup.id)
+        .options(selectinload(RFQInvitation.rfq).selectinload(RFQ.items))
+        .order_by(RFQInvitation.created_at.desc())
+    ).all()
+
+    quotations = db.scalars(
+        select(Quotation)
+        .where(Quotation.supplier_id == sup.id)
+        .options(selectinload(Quotation.rfq), selectinload(Quotation.items))
+        .order_by(Quotation.submitted_at.desc())
+    ).all()
+
+    active_products = [p for p in sup.products if p.is_active]
+    unconfirmed_count = sum(1 for p in active_products if not p.price_confirmed)
+
+    recent_requests = [
+        SupplierInvitationSummary(
+            invitation_id=inv.id,
+            rfq_id=inv.rfq.id,
+            rfq_reference=inv.rfq.reference,
+            rfq_title=inv.rfq.title,
+            items_summary=", ".join(
+                f"{it.quantity:g} {it.unit} {it.product_name}" for it in inv.rfq.items[:2]
+            ),
+            delivery_city=inv.rfq.delivery_city,
+            deadline_date=inv.rfq.deadline_date,
+            invitation_status=inv.status,
+            rfq_status=inv.rfq.status,
+            created_at=inv.created_at,
+        )
+        for inv in invitations[:5]
+    ]
+
+    return SupplierOverviewResponse(
+        supplier_name=sup.name,
+        supplier_slug=sup.slug,
+        verification_status=sup.verification_status,
+        profile_completion_pct=completion,
+        incoming_rfqs_count=len(invitations),
+        pending_responses_count=sum(
+            1 for inv in invitations if inv.status in (InvitationStatus.PENDING, InvitationStatus.VIEWED)
+        ),
+        submitted_quotations_count=len(quotations),
+        accepted_quotations_count=sum(
+            1 for q in quotations if q.status == QuotationStatus.ACCEPTED
+        ),
+        products_count=len(active_products),
+        unconfirmed_price_products_count=unconfirmed_count,
+        recent_requests=recent_requests,
+        recent_quotations=[_serialize_quotation(q) for q in quotations[:5]],
+    )
+
+
+def _build_profile_response(db: Session, sup: Supplier) -> SupplierProfileResponse:
+    logo_url = None
+    if sup.logo_file_id:
+        media = db.scalar(select(MediaFile).where(MediaFile.id == sup.logo_file_id))
+        logo_url = media.url if media else None
+
+    doc_file_ids = [d.media_file_id for d in sup.documents]
+    media_map: dict[uuid.UUID, MediaFile] = {}
+    if doc_file_ids:
+        files = db.scalars(select(MediaFile).where(MediaFile.id.in_(doc_file_ids))).all()
+        media_map = {f.id: f for f in files}
+
+    docs_out = [
+        SupplierDocumentResponse(
+            id=d.id,
+            media_file_id=d.media_file_id,
+            doc_type=d.doc_type,
+            status=d.status,
+            review_note=d.review_note,
+            original_filename=media_map[d.media_file_id].original_filename
+            if d.media_file_id in media_map
+            else "document",
+            download_url=media_map[d.media_file_id].url
+            if d.media_file_id in media_map
+            else f"/api/files/{d.media_file_id}",
+            created_at=d.created_at,
+        )
+        for d in sup.documents
+    ]
+
+    return SupplierProfileResponse(
+        id=sup.id,
+        name=sup.name,
+        slug=sup.slug,
+        description=sup.description,
+        supplier_type=sup.supplier_type,
+        city=sup.city,
+        region=sup.region,
+        address=sup.address,
+        phone=sup.phone,
+        email=sup.email,
+        website=sup.website,
+        logo_file_id=sup.logo_file_id,
+        logo_url=logo_url,
+        verification_status=sup.verification_status,
+        verification_notes=sup.verification_notes,
+        payment_terms=sup.payment_terms,
+        business_hours=sup.business_hours,
+        delivery_zones=[DeliveryZoneResponse.model_validate(z) for z in sup.delivery_zones],
+        documents=docs_out,
+    )
+
+
+@router.get("/profile", response_model=SupplierProfileResponse)
+def get_supplier_profile(
+    current_user: User = Depends(require_supplier),
+    db: Session = Depends(get_db),
+):
+    sup = _resolve_supplier(db, current_user)
+    return _build_profile_response(db, sup)
+
+
+@router.put("/profile", response_model=SupplierProfileResponse)
+def update_supplier_profile(
+    payload: SupplierProfileUpdateRequest,
+    current_user: User = Depends(require_supplier),
+    db: Session = Depends(get_db),
+):
+    sup = _resolve_supplier(db, current_user)
+    sup.name = payload.name.strip()
+    sup.description = payload.description.strip() if payload.description else None
+    sup.supplier_type = payload.supplier_type.strip()
+    sup.city = payload.city.strip()
+    sup.region = payload.region.strip()
+    sup.address = payload.address.strip() if payload.address else None
+    sup.phone = payload.phone.strip() if payload.phone else None
+    sup.email = payload.email.strip() if payload.email else None
+    sup.website = payload.website.strip() if payload.website else None
+    sup.payment_terms = payload.payment_terms.strip() if payload.payment_terms else None
+    sup.business_hours = payload.business_hours.strip() if payload.business_hours else None
+
+    if payload.logo_file_id:
+        media = db.scalar(select(MediaFile).where(MediaFile.id == payload.logo_file_id))
+        if not media:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Logo introuvable.")
+        sup.logo_file_id = media.id
+
+    # Replace delivery zones
+    for z in list(sup.delivery_zones):
+        db.delete(z)
+    db.flush()
+    for z_in in payload.delivery_zones:
+        db.add(
+            SupplierDeliveryZone(
+                supplier_id=sup.id,
+                city=z_in.city.strip(),
+                region=z_in.region.strip(),
+                delivery_available=z_in.delivery_available,
+                estimated_delay_days=z_in.estimated_delay_days,
+                min_order_note=z_in.min_order_note.strip() if z_in.min_order_note else None,
+            )
+        )
+
+    db.commit()
+    refreshed = _resolve_supplier(db, current_user)
+    return _build_profile_response(db, refreshed)
+
+
+@router.post("/documents", response_model=SupplierDocumentResponse, status_code=status.HTTP_201_CREATED)
+def attach_supplier_document(
+    payload: SupplierDocumentInput,
+    current_user: User = Depends(require_supplier),
+    db: Session = Depends(get_db),
+):
+    sup = _resolve_supplier(db, current_user)
+    media = db.scalar(select(MediaFile).where(MediaFile.id == payload.media_file_id))
+    if not media or media.uploaded_by_user_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Document média invalide.")
+
+    doc = SupplierDocument(
+        supplier_id=sup.id,
+        media_file_id=media.id,
+        doc_type=payload.doc_type.strip().lower(),
+        status="pending",
+    )
+    db.add(doc)
+    if sup.verification_status in (VerificationStatus.PENDING, VerificationStatus.NEEDS_INFO):
+        sup.verification_status = VerificationStatus.UNDER_REVIEW
+    db.commit()
+    db.refresh(doc)
+
+    return SupplierDocumentResponse(
+        id=doc.id,
+        media_file_id=doc.media_file_id,
+        doc_type=doc.doc_type,
+        status=doc.status,
+        review_note=doc.review_note,
+        original_filename=media.original_filename,
+        download_url=media.url,
+        created_at=doc.created_at,
+    )
+
+
+@router.get("/products", response_model=list[SupplierProductResponse])
+def list_supplier_products(
+    current_user: User = Depends(require_supplier),
+    db: Session = Depends(get_db),
+):
+    sup = _resolve_supplier(db, current_user)
+    products = db.scalars(
+        select(Product)
+        .where(Product.supplier_id == sup.id)
+        .options(selectinload(Product.category))
+        .order_by(Product.updated_at.desc())
+    ).all()
+    return [_serialize_product(db, p) for p in products]
+
+
+@router.post("/products", response_model=SupplierProductResponse, status_code=status.HTTP_201_CREATED)
+def create_supplier_product(
+    payload: SupplierProductInput,
+    current_user: User = Depends(require_supplier),
+    db: Session = Depends(get_db),
+):
+    sup = _resolve_supplier(db, current_user)
+    category = db.scalar(select(Category).where(Category.slug == payload.category_slug))
+    if not category:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Catégorie invalide.")
+    if payload.price_confirmed and payload.unit_price is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Un tarif unitaire est requis lorsque le prix est confirmé.",
+        )
+
+    base_slug = _slugify(payload.name)
+    slug = base_slug
+    idx = 2
+    while db.scalar(select(Product.id).where(Product.supplier_id == sup.id, Product.slug == slug)):
+        slug = f"{base_slug}-{idx}"
+        idx += 1
+
+    now = datetime.now(timezone.utc)
+    prod = Product(
+        supplier_id=sup.id,
+        category_id=category.id,
+        name=payload.name.strip(),
+        slug=slug,
+        description=payload.description.strip() if payload.description else None,
+        specifications=payload.specifications or {},
+        unit=payload.unit.strip(),
+        min_order_qty=payload.min_order_qty,
+        price_confirmed=payload.price_confirmed,
+        unit_price=payload.unit_price if payload.price_confirmed else None,
+        availability_status=payload.availability_status,
+        stock_quantity=payload.stock_quantity,
+        image_file_id=payload.image_file_id,
+        price_updated_at=now if payload.price_confirmed else None,
+        is_active=payload.is_active,
+    )
+    db.add(prod)
+    db.commit()
+    loaded = db.scalar(
+        select(Product).where(Product.id == prod.id).options(selectinload(Product.category))
+    )
+    return _serialize_product(db, loaded)
+
+
+@router.put("/products/{product_id}", response_model=SupplierProductResponse)
+def update_supplier_product(
+    product_id: uuid.UUID,
+    payload: SupplierProductInput,
+    current_user: User = Depends(require_supplier),
+    db: Session = Depends(get_db),
+):
+    sup = _resolve_supplier(db, current_user)
+    prod = db.scalar(
+        select(Product)
+        .where(Product.id == product_id)
+        .options(selectinload(Product.category))
+    )
+    if not prod or prod.supplier_id != sup.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Produit introuvable.")
+
+    category = db.scalar(select(Category).where(Category.slug == payload.category_slug))
+    if not category:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Catégorie invalide.")
+    if payload.price_confirmed and payload.unit_price is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Un tarif unitaire est requis lorsque le prix est confirmé.",
+        )
+
+    prod.category_id = category.id
+    prod.name = payload.name.strip()
+    prod.description = payload.description.strip() if payload.description else None
+    prod.specifications = payload.specifications or {}
+    prod.unit = payload.unit.strip()
+    prod.min_order_qty = payload.min_order_qty
+    prod.price_confirmed = payload.price_confirmed
+    prod.unit_price = payload.unit_price if payload.price_confirmed else None
+    prod.availability_status = payload.availability_status
+    prod.stock_quantity = payload.stock_quantity
+    prod.image_file_id = payload.image_file_id
+    prod.is_active = payload.is_active
+    if payload.price_confirmed:
+        prod.price_updated_at = datetime.now(timezone.utc)
+
+    db.commit()
+    db.refresh(prod)
+    loaded = db.scalar(
+        select(Product).where(Product.id == prod.id).options(selectinload(Product.category))
+    )
+    return _serialize_product(db, loaded)
+
+
+@router.delete("/products/{product_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_supplier_product(
+    product_id: uuid.UUID,
+    current_user: User = Depends(require_supplier),
+    db: Session = Depends(get_db),
+):
+    sup = _resolve_supplier(db, current_user)
+    prod = db.scalar(select(Product).where(Product.id == product_id))
+    if not prod or prod.supplier_id != sup.id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Produit introuvable.")
+    db.delete(prod)
+    db.commit()
+
+
+@router.get("/requests", response_model=list[SupplierInvitationSummary])
+def list_supplier_requests(
+    status_filter: InvitationStatus | None = Query(default=None, alias="status"),
+    current_user: User = Depends(require_supplier),
+    db: Session = Depends(get_db),
+):
+    sup = _resolve_supplier(db, current_user)
+    stmt = (
+        select(RFQInvitation)
+        .where(RFQInvitation.supplier_id == sup.id)
+        .options(selectinload(RFQInvitation.rfq).selectinload(RFQ.items))
+        .order_by(RFQInvitation.created_at.desc())
+    )
+    if status_filter is not None:
+        stmt = stmt.where(RFQInvitation.status == status_filter)
+
+    invs = db.scalars(stmt).all()
+    return [
+        SupplierInvitationSummary(
+            invitation_id=inv.id,
+            rfq_id=inv.rfq.id,
+            rfq_reference=inv.rfq.reference,
+            rfq_title=inv.rfq.title,
+            items_summary=", ".join(
+                f"{it.quantity:g} {it.unit} {it.product_name}" for it in inv.rfq.items[:3]
+            ),
+            delivery_city=inv.rfq.delivery_city,
+            deadline_date=inv.rfq.deadline_date,
+            invitation_status=inv.status,
+            rfq_status=inv.rfq.status,
+            created_at=inv.created_at,
+        )
+        for inv in invs
+    ]
+
+
+@router.get("/requests/{rfq_id}", response_model=SupplierRequestDetailResponse)
+def get_supplier_request_detail(
+    rfq_id: uuid.UUID,
+    current_user: User = Depends(require_supplier),
+    db: Session = Depends(get_db),
+):
+    sup = _resolve_supplier(db, current_user)
+    inv = db.scalar(
+        select(RFQInvitation)
+        .where(RFQInvitation.rfq_id == rfq_id, RFQInvitation.supplier_id == sup.id)
+        .options(selectinload(RFQInvitation.rfq).selectinload(RFQ.items))
+    )
+    if not inv:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Cette demande de devis ne vous est pas adressée.",
+        )
+
+    if inv.status == InvitationStatus.PENDING:
+        inv.status = InvitationStatus.VIEWED
+        inv.viewed_at = datetime.now(timezone.utc)
+        db.commit()
+        db.refresh(inv)
+
+    existing_quote = db.scalar(
+        select(Quotation)
+        .where(Quotation.rfq_id == rfq_id, Quotation.supplier_id == sup.id)
+        .options(selectinload(Quotation.rfq), selectinload(Quotation.items))
+    )
+
+    return SupplierRequestDetailResponse(
+        invitation_id=inv.id,
+        invitation_status=inv.status,
+        rfq_id=inv.rfq.id,
+        rfq_reference=inv.rfq.reference,
+        title=inv.rfq.title,
+        delivery_city=inv.rfq.delivery_city,
+        delivery_address=inv.rfq.delivery_address,
+        delivery_required=inv.rfq.delivery_required,
+        deadline_date=inv.rfq.deadline_date,
+        notes=inv.rfq.notes,
+        rfq_status=inv.rfq.status,
+        created_at=inv.rfq.created_at,
+        items=[
+            {
+                "id": str(it.id),
+                "product_name": it.product_name,
+                "quantity": float(it.quantity),
+                "unit": it.unit,
+                "specifications": it.specifications or {},
+                "notes": it.notes,
+            }
+            for it in inv.rfq.items
+        ],
+        existing_quotation=_serialize_quotation(existing_quote) if existing_quote else None,
+    )
+
+
+@router.post(
+    "/requests/{rfq_id}/quotation",
+    response_model=SupplierQuotationResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def submit_supplier_quotation(
+    rfq_id: uuid.UUID,
+    payload: SubmitQuotationRequest,
+    current_user: User = Depends(require_supplier),
+    db: Session = Depends(get_db),
+):
+    sup = _resolve_supplier(db, current_user)
+    inv = db.scalar(
+        select(RFQInvitation)
+        .where(RFQInvitation.rfq_id == rfq_id, RFQInvitation.supplier_id == sup.id)
+        .options(selectinload(RFQInvitation.rfq).selectinload(RFQ.invitations))
+    )
+    if not inv:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Cette demande de devis ne vous est pas adressée.",
+        )
+    if inv.rfq.status in (RFQStatus.ACCEPTED, RFQStatus.CANCELLED, RFQStatus.CLOSED):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cette demande de devis n'accepte plus de nouvelles offres.",
+        )
+
+    existing = db.scalar(
+        select(Quotation).where(Quotation.rfq_id == rfq_id, Quotation.supplier_id == sup.id)
+    )
+    if existing:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Vous avez déjà soumis un devis pour cette demande.",
+        )
+
+    subtotal_ht, tax_amount, total_ttc, line_totals = calculate_quotation_totals(payload)
+    year = datetime.now(timezone.utc).year
+    ref = f"DEV-{year}-{uuid.uuid4().hex[:6].upper()}"
+
+    quote = Quotation(
+        rfq_id=rfq_id,
+        supplier_id=sup.id,
+        reference=ref,
+        subtotal_ht=subtotal_ht,
+        delivery_fee=payload.delivery_fee.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+        tax_rate=payload.tax_rate.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+        tax_amount=tax_amount,
+        total_ttc=total_ttc,
+        delivery_lead_days=payload.delivery_lead_days,
+        valid_until=payload.valid_until,
+        notes=payload.notes.strip() if payload.notes else None,
+        status=QuotationStatus.SUBMITTED,
+    )
+    db.add(quote)
+    db.flush()
+
+    for idx, line in enumerate(payload.items):
+        db.add(
+            QuotationItem(
+                quotation_id=quote.id,
+                rfq_item_id=line.rfq_item_id,
+                product_id=line.product_id,
+                description=line.description.strip(),
+                quantity=line.quantity,
+                unit=line.unit.strip(),
+                unit_price=line.unit_price.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+                line_total=line_totals[idx],
+            )
+        )
+
+    now = datetime.now(timezone.utc)
+    inv.status = InvitationStatus.QUOTED
+    inv.responded_at = now
+
+    all_invs = inv.rfq.invitations
+    all_responded = all(
+        (i.id == inv.id) or (i.status in (InvitationStatus.QUOTED, InvitationStatus.DECLINED))
+        for i in all_invs
+    )
+    inv.rfq.status = RFQStatus.QUOTED if all_responded else RFQStatus.PARTIALLY_QUOTED
+
+    db.add(
+        Notification(
+            user_id=inv.rfq.buyer_user_id,
+            kind="quotation_received",
+            title=f"Nouveau devis reçu : {quote.reference}",
+            body=f"{sup.name} a répondu à {inv.rfq.reference} ({total_ttc} MAD TTC).",
+            link_url=f"/app/rfqs/{rfq_id}",
+        )
+    )
+
+    db.commit()
+    loaded = db.scalar(
+        select(Quotation)
+        .where(Quotation.id == quote.id)
+        .options(selectinload(Quotation.rfq), selectinload(Quotation.items))
+    )
+    return _serialize_quotation(loaded)
+
+
+@router.post("/requests/{rfq_id}/decline")
+def decline_supplier_request(
+    rfq_id: uuid.UUID,
+    current_user: User = Depends(require_supplier),
+    db: Session = Depends(get_db),
+):
+    sup = _resolve_supplier(db, current_user)
+    inv = db.scalar(
+        select(RFQInvitation).where(
+            RFQInvitation.rfq_id == rfq_id, RFQInvitation.supplier_id == sup.id
+        )
+    )
+    if not inv:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Accès refusé.")
+    if inv.status == InvitationStatus.QUOTED:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Un devis a déjà été soumis pour cette demande.",
+        )
+    inv.status = InvitationStatus.DECLINED
+    inv.responded_at = datetime.now(timezone.utc)
+    db.commit()
+    return {"status": inv.status.value}
+
+
+@router.get("/quotations", response_model=list[SupplierQuotationResponse])
+def list_supplier_quotations(
+    current_user: User = Depends(require_supplier),
+    db: Session = Depends(get_db),
+):
+    sup = _resolve_supplier(db, current_user)
+    quotes = db.scalars(
+        select(Quotation)
+        .where(Quotation.supplier_id == sup.id)
+        .options(selectinload(Quotation.rfq), selectinload(Quotation.items))
+        .order_by(Quotation.submitted_at.desc())
+    ).all()
+    return [_serialize_quotation(q) for q in quotes]
+
+
+@router.get("/analytics", response_model=SupplierAnalyticsResponse)
+def get_supplier_analytics(
+    current_user: User = Depends(require_supplier),
+    db: Session = Depends(get_db),
+):
+    sup = _resolve_supplier(db, current_user)
+    invs = db.scalars(select(RFQInvitation).where(RFQInvitation.supplier_id == sup.id)).all()
+    quotes = db.scalars(select(Quotation).where(Quotation.supplier_id == sup.id)).all()
+
+    total_invs = len(invs)
+    responded = [i for i in invs if i.status in (InvitationStatus.QUOTED, InvitationStatus.DECLINED)]
+    response_rate = round((len(responded) / total_invs) * 100, 1) if total_invs else 0.0
+
+    deltas_hours = [
+        (i.responded_at - i.created_at).total_seconds() / 3600.0
+        for i in responded
+        if i.responded_at is not None
+    ]
+    avg_hours = round(sum(deltas_hours) / len(deltas_hours), 1) if deltas_hours else None
+
+    accepted = [q for q in quotes if q.status == QuotationStatus.ACCEPTED]
+    conv_rate = round((len(accepted) / len(quotes)) * 100, 1) if quotes else 0.0
+    accepted_vol = sum((q.total_ttc for q in accepted), Decimal("0.00"))
+
+    return SupplierAnalyticsResponse(
+        total_invitations=total_invs,
+        responded_invitations=len(responded),
+        response_rate_pct=response_rate,
+        avg_response_hours=avg_hours,
+        submitted_quotations=len(quotes),
+        accepted_quotations=len(accepted),
+        conversion_rate_pct=conv_rate,
+        accepted_volume_mad=accepted_vol,
+    )

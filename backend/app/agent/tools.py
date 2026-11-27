@@ -1,0 +1,546 @@
+"""Deterministic backend procurement tools backed strictly by PostgreSQL data."""
+
+from __future__ import annotations
+
+import uuid
+from typing import Any
+
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session, selectinload
+
+from app.models.catalogue import (
+    Category,
+    Product,
+    Supplier,
+    SupplierDeliveryZone,
+    VerificationStatus,
+)
+from app.models.identity import User
+from app.models.procurement import Quotation, RFQ
+
+
+def _normalize_city(value: str | None) -> str | None:
+    if not value:
+        return None
+    cleaned = value.strip()
+    aliases = {
+        "casa": "Casablanca",
+        "dar el beida": "Casablanca",
+        "kech": "Marrakech",
+        "marrakesh": "Marrakech",
+        "fes": "Fès",
+        "meknes": "Meknès",
+        "tangier": "Tanger",
+        "tanja": "Tanger",
+        "kenitra": "Kénitra",
+        "sale": "Salé",
+        "temara": "Témara",
+    }
+    return aliases.get(cleaned.lower(), cleaned)
+
+
+def _resolve_category_slug(db: Session, raw: str | None) -> str | None:
+    if not raw:
+        return None
+    val = raw.strip().lower()
+    categories = db.scalars(select(Category).where(Category.is_active.is_(True))).all()
+    for cat in categories:
+        if cat.slug == val or cat.name_fr.lower() == val:
+            return cat.slug
+        if any(syn.lower() in val or val in syn.lower() for syn in (cat.synonyms or [])):
+            return cat.slug
+    return None
+
+
+def _compute_missing_fields(ctx: dict[str, Any]) -> list[str]:
+    missing: list[str] = []
+    if not ctx.get("city"):
+        missing.append("Ville du chantier")
+    materials = ctx.get("materials") or []
+    if not materials:
+        missing.append("Matériaux souhaités")
+    else:
+        if any(m.get("quantity") is None for m in materials):
+            missing.append("Quantités précises")
+    if ctx.get("delivery_required") is None:
+        missing.append("Besoin de livraison")
+    return missing
+
+
+def extract_requirements_tool(
+    db: Session,
+    current_context: dict[str, Any],
+    args: dict[str, Any],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Merge extracted procurement parameters into conversation context."""
+    updated = dict(current_context or {})
+
+    if args.get("city"):
+        updated["city"] = _normalize_city(args["city"])
+    if args.get("delivery_address"):
+        updated["delivery_address"] = args["delivery_address"].strip()
+    if args.get("delivery_required") is not None:
+        updated["delivery_required"] = bool(args["delivery_required"])
+    if args.get("budget"):
+        updated["budget"] = str(args["budget"]).strip()
+    if args.get("deadline"):
+        updated["deadline"] = str(args["deadline"]).strip()
+    if args.get("notes"):
+        updated["notes"] = str(args["notes"]).strip()
+
+    incoming_materials = args.get("materials")
+    if isinstance(incoming_materials, list) and incoming_materials:
+        normalized_mats = []
+        for mat in incoming_materials:
+            if not isinstance(mat, dict) or not mat.get("name"):
+                continue
+            cat_slug = _resolve_category_slug(
+                db,
+                mat.get("category_slug") or mat.get("name"),
+            )
+            normalized_mats.append(
+                {
+                    "name": str(mat["name"]).strip(),
+                    "category_slug": cat_slug,
+                    "quantity": mat.get("quantity"),
+                    "unit": mat.get("unit"),
+                    "specifications": mat.get("specifications") or {},
+                }
+            )
+        if normalized_mats:
+            updated["materials"] = normalized_mats
+
+    missing_fields = _compute_missing_fields(updated)
+    block = {
+        "type": "requirement_summary",
+        "data": {
+            "city": updated.get("city"),
+            "delivery_address": updated.get("delivery_address"),
+            "delivery_required": updated.get("delivery_required"),
+            "budget": updated.get("budget"),
+            "deadline": updated.get("deadline"),
+            "materials": updated.get("materials") or [],
+            "missing_fields": missing_fields,
+        },
+    }
+    return updated, block
+
+
+def search_suppliers_tool(
+    db: Session,
+    args: dict[str, Any],
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Search real suppliers and matching products from PostgreSQL."""
+    query_text = (args.get("query") or "").strip()
+    city = _normalize_city(args.get("city"))
+    cat_slug = _resolve_category_slug(db, args.get("category_slug") or query_text)
+    verified_only = bool(args.get("verified_only", False))
+    delivery_required = args.get("delivery_required")
+
+    stmt = (
+        select(Supplier)
+        .where(Supplier.is_active.is_(True))
+        .options(
+            selectinload(Supplier.delivery_zones),
+            selectinload(Supplier.products).selectinload(Product.category),
+        )
+    )
+    if verified_only:
+        stmt = stmt.where(Supplier.verification_status == VerificationStatus.VERIFIED)
+
+    all_suppliers = db.scalars(stmt).all()
+    query_tokens = [t.lower() for t in query_text.split() if len(t) >= 2]
+
+    scored: list[tuple[int, dict[str, Any], list[dict[str, Any]]]] = []
+    for sup in all_suppliers:
+        active_products = [p for p in sup.products if p.is_active]
+        matching_products: list[Product] = []
+
+        for prod in active_products:
+            cat_match = bool(cat_slug and prod.category and prod.category.slug == cat_slug)
+            haystack = " ".join(
+                [
+                    prod.name.lower(),
+                    (prod.description or "").lower(),
+                    prod.category.name_fr.lower() if prod.category else "",
+                    " ".join(str(v).lower() for v in (prod.specifications or {}).values()),
+                ]
+            )
+            token_hits = sum(1 for tok in query_tokens if tok in haystack)
+            if cat_match or token_hits > 0 or (not cat_slug and not query_tokens):
+                matching_products.append(prod)
+
+        if (cat_slug or query_tokens) and not matching_products:
+            continue
+
+        delivery_zones = [z for z in sup.delivery_zones if z.delivery_available]
+        delivers_to_city = False
+        matched_zone_delay: int | None = None
+        if city:
+            for z in delivery_zones:
+                if z.city.lower() == city.lower():
+                    delivers_to_city = True
+                    matched_zone_delay = z.estimated_delay_days
+                    break
+            based_in_city = sup.city.lower() == city.lower()
+            if delivery_required and not delivers_to_city:
+                continue
+            if not delivers_to_city and not based_in_city:
+                continue
+
+        reasons: list[str] = []
+        score = 0
+        if sup.verification_status == VerificationStatus.VERIFIED:
+            score += 30
+            reasons.append("Fournisseur vérifié")
+        if city and delivers_to_city:
+            score += 25
+            delay_txt = f" ({matched_zone_delay} j estimés)" if matched_zone_delay else ""
+            reasons.append(f"Livraison confirmée à {city}{delay_txt}")
+        elif city and sup.city.lower() == city.lower():
+            score += 15
+            reasons.append(f"Basé à {sup.city}")
+
+        if matching_products:
+            score += min(30, len(matching_products) * 10)
+            if any(p.price_confirmed for p in matching_products):
+                score += 10
+                reasons.append("Tarif catalogue confirmé disponible")
+            else:
+                reasons.append("Devis sur demande pour ce produit")
+
+        serialized_prods = [
+            {
+                "id": str(p.id),
+                "name": p.name,
+                "category_name": p.category.name_fr if p.category else "",
+                "unit": p.unit,
+                "min_order_qty": float(p.min_order_qty),
+                "price_confirmed": p.price_confirmed,
+                "unit_price": float(p.unit_price) if p.price_confirmed and p.unit_price is not None else None,
+                "currency": p.currency,
+                "availability_status": p.availability_status.value,
+                "specifications": p.specifications or {},
+                "supplier_name": sup.name,
+                "supplier_slug": sup.slug,
+            }
+            for p in matching_products[:3]
+        ]
+
+        supplier_card = {
+            "supplier_id": str(sup.id),
+            "slug": sup.slug,
+            "name": sup.name,
+            "city": sup.city,
+            "region": sup.region,
+            "supplier_type": sup.supplier_type,
+            "is_verified": sup.verification_status == VerificationStatus.VERIFIED,
+            "delivery_cities": [z.city for z in delivery_zones],
+            "match_reasons": reasons,
+            "matching_products": serialized_prods,
+        }
+        scored.append((score, supplier_card, serialized_prods))
+
+    scored.sort(key=lambda item: (-item[0], item[1]["name"]))
+    top_suppliers = [item[1] for item in scored[:6]]
+
+    blocks: list[dict[str, Any]] = []
+    if top_suppliers:
+        blocks.append({"type": "supplier_cards", "data": {"suppliers": top_suppliers}})
+    else:
+        blocks.append(
+            {
+                "type": "empty_state",
+                "data": {
+                    "message": "Aucun fournisseur de notre base ne correspond exactement à ces critères.",
+                    "suggestions": [
+                        "Élargir la zone de livraison à une ville voisine",
+                        "Retirer une spécification optionnelle (ex. classe ou diamètre)",
+                        "Consulter l'annuaire complet des fournisseurs",
+                    ],
+                },
+            }
+        )
+
+    tool_summary = {
+        "count": len(top_suppliers),
+        "city": city,
+        "category_slug": cat_slug,
+        "suppliers": top_suppliers,
+    }
+    return tool_summary, blocks
+
+
+def get_supplier_details_tool(
+    db: Session,
+    args: dict[str, Any],
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    identifier = (args.get("supplier_slug") or args.get("supplier_name") or "").strip()
+    if not identifier:
+        return {"error": "Identifiant fournisseur requis."}, []
+
+    sup = db.scalar(
+        select(Supplier)
+        .where(
+            Supplier.is_active.is_(True),
+            or_(Supplier.slug == identifier, Supplier.name.ilike(f"%{identifier}%")),
+        )
+        .options(
+            selectinload(Supplier.delivery_zones),
+            selectinload(Supplier.products).selectinload(Product.category),
+        )
+    )
+    if not sup:
+        return {"found": False, "message": "Fournisseur introuvable."}, []
+
+    products = [
+        {
+            "id": str(p.id),
+            "name": p.name,
+            "category_name": p.category.name_fr if p.category else "",
+            "unit": p.unit,
+            "min_order_qty": float(p.min_order_qty),
+            "price_confirmed": p.price_confirmed,
+            "unit_price": float(p.unit_price) if p.price_confirmed and p.unit_price is not None else None,
+            "currency": p.currency,
+            "availability_status": p.availability_status.value,
+            "specifications": p.specifications or {},
+            "supplier_name": sup.name,
+            "supplier_slug": sup.slug,
+        }
+        for p in sup.products
+        if p.is_active
+    ]
+    data = {
+        "found": True,
+        "supplier_id": str(sup.id),
+        "name": sup.name,
+        "slug": sup.slug,
+        "city": sup.city,
+        "region": sup.region,
+        "is_verified": sup.verification_status == VerificationStatus.VERIFIED,
+        "payment_terms": sup.payment_terms,
+        "business_hours": sup.business_hours,
+        "delivery_zones": [
+            {
+                "city": z.city,
+                "delivery_available": z.delivery_available,
+                "estimated_delay_days": z.estimated_delay_days,
+            }
+            for z in sup.delivery_zones
+        ],
+        "products": products[:6],
+    }
+    blocks = [{"type": "product_cards", "data": {"products": products[:6]}}] if products else []
+    return data, blocks
+
+
+def compare_suppliers_tool(
+    db: Session,
+    args: dict[str, Any],
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    supplier_ids = args.get("supplier_ids") or []
+    city = _normalize_city(args.get("city"))
+    cat_slug = _resolve_category_slug(db, args.get("category_slug"))
+
+    parsed_ids: list[uuid.UUID] = []
+    for raw_id in supplier_ids:
+        try:
+            parsed_ids.append(uuid.UUID(str(raw_id)))
+        except ValueError:
+            continue
+
+    stmt = (
+        select(Supplier)
+        .where(Supplier.is_active.is_(True))
+        .options(
+            selectinload(Supplier.delivery_zones),
+            selectinload(Supplier.products).selectinload(Product.category),
+        )
+    )
+    if parsed_ids:
+        stmt = stmt.where(Supplier.id.in_(parsed_ids))
+    elif city:
+        stmt = stmt.where(
+            or_(
+                Supplier.city.ilike(city),
+                Supplier.delivery_zones.any(SupplierDeliveryZone.city.ilike(city)),
+            )
+        )
+
+    suppliers = db.scalars(stmt.limit(4)).all()
+    if not suppliers:
+        return {"rows": [], "message": "Aucun fournisseur à comparer."}, []
+
+    rows = []
+    for sup in suppliers:
+        prods = [
+            p for p in sup.products
+            if p.is_active and (not cat_slug or (p.category and p.category.slug == cat_slug))
+        ] or [p for p in sup.products if p.is_active]
+
+        best_prod = next((p for p in prods if p.price_confirmed), prods[0] if prods else None)
+        zones = [z for z in sup.delivery_zones if z.delivery_available]
+        city_zone = next((z for z in zones if city and z.city.lower() == city.lower()), None)
+
+        rows.append(
+            {
+                "supplier_id": str(sup.id),
+                "slug": sup.slug,
+                "name": sup.name,
+                "city": sup.city,
+                "is_verified": sup.verification_status == VerificationStatus.VERIFIED,
+                "product_name": best_prod.name if best_prod else "Catalogue général",
+                "unit_price_display": (
+                    f"{best_prod.unit_price} {best_prod.currency}/{best_prod.unit}"
+                    if best_prod and best_prod.price_confirmed and best_prod.unit_price is not None
+                    else "Prix sur demande"
+                ),
+                "min_order_qty": (
+                    f"{best_prod.min_order_qty} {best_prod.unit}" if best_prod else "À préciser"
+                ),
+                "delivery_display": (
+                    f"Oui ({city_zone.estimated_delay_days} j)"
+                    if city_zone and city_zone.estimated_delay_days
+                    else ("Oui" if city_zone else ", ".join(z.city for z in zones[:3]) or "À confirmer")
+                ),
+            }
+        )
+
+    return {"rows": rows}, [{"type": "comparison_table", "data": {"rows": rows}}]
+
+
+def prepare_rfq_draft_tool(
+    db: Session,
+    current_context: dict[str, Any],
+    args: dict[str, Any],
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Assemble an RFQ draft card for buyer confirmation without submitting it."""
+    raw_ids = args.get("supplier_ids") or []
+    parsed_ids: list[uuid.UUID] = []
+    for sid in raw_ids:
+        try:
+            parsed_ids.append(uuid.UUID(str(sid)))
+        except ValueError:
+            continue
+
+    suppliers = []
+    if parsed_ids:
+        suppliers = db.scalars(
+            select(Supplier).where(Supplier.id.in_(parsed_ids), Supplier.is_active.is_(True))
+        ).all()
+
+    city = _normalize_city(args.get("delivery_city") or current_context.get("city"))
+    items = args.get("items") or current_context.get("materials") or []
+    if not items:
+        return {
+            "ready": False,
+            "error": "Aucun matériau précisé pour préparer la demande de devis.",
+        }, []
+    if not suppliers:
+        return {
+            "ready": False,
+            "error": "Veuillez sélectionner au moins un fournisseur réel pour préparer le devis.",
+        }, []
+
+    rfq_data = {
+        "title": args.get("title") or f"Demande de devis — {city or 'Chantier'}",
+        "delivery_city": city or "",
+        "delivery_address": args.get("delivery_address") or current_context.get("delivery_address"),
+        "delivery_required": (
+            args["delivery_required"]
+            if args.get("delivery_required") is not None
+            else bool(current_context.get("delivery_required", True))
+        ),
+        "deadline_date": args.get("deadline_date") or current_context.get("deadline"),
+        "notes": args.get("notes") or current_context.get("notes"),
+        "items": [
+            {
+                "product_name": it.get("product_name") or it.get("name") or "Matériau",
+                "category_slug": it.get("category_slug"),
+                "quantity": it.get("quantity") or 1,
+                "unit": it.get("unit") or "unité",
+                "specifications": it.get("specifications") or {},
+            }
+            for it in items
+        ],
+        "suppliers": [
+            {
+                "supplier_id": str(s.id),
+                "slug": s.slug,
+                "name": s.name,
+                "city": s.city,
+                "is_verified": s.verification_status == VerificationStatus.VERIFIED,
+            }
+            for s in suppliers
+        ],
+    }
+
+    return {"ready": True, "draft": rfq_data}, [{"type": "rfq_review", "data": rfq_data}]
+
+
+def get_quotation_status_tool(
+    db: Session,
+    current_user: User | None,
+) -> dict[str, Any]:
+    if not current_user:
+        return {
+            "authenticated": False,
+            "message": "Connectez-vous pour consulter le statut de vos demandes de devis.",
+            "rfqs": [],
+        }
+
+    rfqs = db.scalars(
+        select(RFQ)
+        .where(RFQ.buyer_user_id == current_user.id)
+        .options(selectinload(RFQ.quotations))
+        .order_by(RFQ.created_at.desc())
+        .limit(5)
+    ).all()
+    return {
+        "authenticated": True,
+        "rfqs": [
+            {
+                "id": str(r.id),
+                "reference": r.reference,
+                "title": r.title,
+                "status": r.status.value,
+                "delivery_city": r.delivery_city,
+                "quotes_count": len(r.quotations),
+            }
+            for r in rfqs
+        ],
+    }
+
+
+def compare_quotations_tool(
+    db: Session,
+    current_user: User | None,
+    args: dict[str, Any],
+) -> dict[str, Any]:
+    if not current_user:
+        return {"authenticated": False, "message": "Connexion requise.", "quotations": []}
+    rfq_id = args.get("rfq_id")
+    if not rfq_id:
+        return {"error": "rfq_id requis"}
+    rfq = db.scalar(
+        select(RFQ)
+        .where(RFQ.id == rfq_id, RFQ.buyer_user_id == current_user.id)
+        .options(selectinload(RFQ.quotations))
+    )
+    if not rfq:
+        return {"error": "Demande de devis introuvable."}
+    return {
+        "rfq_reference": rfq.reference,
+        "quotations": [
+            {
+                "id": str(q.id),
+                "reference": q.reference,
+                "total_ttc": float(q.total_ttc),
+                "delivery_fee": float(q.delivery_fee),
+                "delivery_lead_days": q.delivery_lead_days,
+                "status": q.status.value,
+            }
+            for q in sorted(rfq.quotations, key=lambda x: x.total_ttc)
+        ],
+    }

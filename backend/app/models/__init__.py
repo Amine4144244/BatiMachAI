@@ -1,0 +1,52 @@
+from app.core.database import Base
+from app.models.catalogue import (
+    AvailabilityStatus,
+    Category,
+    Product,
+    Supplier,
+    SupplierDeliveryZone,
+    SupplierDocument,
+    SupplierMember,
+    VerificationStatus,
+)
+from app.models.chat import Conversation, Message
+from app.models.identity import MediaFile, User, UserRole, UserSession
+from app.models.operations import AuditLog, Notification
+from app.models.procurement import (
+    InvitationStatus,
+    Quotation,
+    QuotationItem,
+    QuotationStatus,
+    RFQ,
+    RFQInvitation,
+    RFQItem,
+    RFQStatus,
+)
+
+__all__ = [
+    "AuditLog",
+    "AvailabilityStatus",
+    "Base",
+    "Category",
+    "Conversation",
+    "InvitationStatus",
+    "MediaFile",
+    "Message",
+    "Notification",
+    "Product",
+    "Quotation",
+    "QuotationItem",
+    "QuotationStatus",
+    "RFQ",
+    "RFQInvitation",
+    "RFQItem",
+    "RFQStatus",
+    "Supplier",
+    "SupplierDeliveryZone",
+    "SupplierDocument",
+    "SupplierMember",
+    "User",
+    "UserRole",
+    "UserSession",
+    "VerificationStatus",
+]

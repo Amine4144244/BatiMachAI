@@ -1,0 +1,615 @@
+import re
+import unicodedata
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from sqlalchemy import Select, func, or_, select
+from sqlalchemy.orm import Session, selectinload
+
+from app.api.auth import _issue_session_tokens
+from app.api.deps import get_current_user
+from app.core.database import get_db
+from app.core.security import hash_password
+from app.models.catalogue import (
+    Category,
+    Product,
+    Supplier,
+    SupplierDeliveryZone,
+    SupplierMember,
+    VerificationStatus,
+)
+from app.models.chat import Conversation, Message
+from app.models.identity import User, UserRole
+from app.schemas.public import (
+    CategoryPublic,
+    DeliveryZonePublic,
+    MaterialItemPublic,
+    PaginatedMaterialsResponse,
+    PaginatedSuppliersResponse,
+    ProductSummaryPublic,
+    PublicMetaResponse,
+    StartConversationRequest,
+    StartConversationResponse,
+    SupplierApplicationRequest,
+    SupplierApplicationResponse,
+    SupplierAskRequest,
+    SupplierAskResponse,
+    SupplierDetailPublic,
+    SupplierSummaryPublic,
+)
+
+router = APIRouter(prefix="/api/public", tags=["public"])
+
+
+def _slugify(text: str) -> str:
+    normalized = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+    slug = re.sub(r"[^a-zA-Z0-9]+", "-", normalized.lower()).strip("-")
+    return slug or "fournisseur"
+
+
+def _to_product_summary(product: Product) -> ProductSummaryPublic:
+    return ProductSummaryPublic(
+        id=product.id,
+        name=product.name,
+        slug=product.slug,
+        category_slug=product.category.slug,
+        category_name=product.category.name_fr,
+        unit=product.unit,
+        min_order_qty=product.min_order_qty,
+        price_confirmed=product.price_confirmed,
+        unit_price=product.unit_price if product.price_confirmed else None,
+        currency=product.currency,
+        availability_status=product.availability_status,
+        specifications=product.specifications or {},
+    )
+
+
+@router.get("/categories", response_model=list[CategoryPublic])
+def list_categories(db: Session = Depends(get_db)):
+    rows = db.execute(
+        select(
+            Category,
+            func.count(Product.id).label("product_count"),
+        )
+        .outerjoin(
+            Product,
+            (Product.category_id == Category.id) & (Product.is_active.is_(True)),
+        )
+        .where(Category.is_active.is_(True))
+        .group_by(Category.id)
+        .order_by(Category.sort_order.asc(), Category.name_fr.asc())
+    ).all()
+
+    return [
+        CategoryPublic(
+            id=cat.id,
+            slug=cat.slug,
+            name_fr=cat.name_fr,
+            name_ar=cat.name_ar,
+            description_fr=cat.description_fr,
+            sort_order=cat.sort_order,
+            product_count=int(count or 0),
+        )
+        for cat, count in rows
+    ]
+
+
+@router.get("/meta", response_model=PublicMetaResponse)
+def get_public_meta(db: Session = Depends(get_db)):
+    supplier_cities = db.scalars(
+        select(Supplier.city).where(Supplier.is_active.is_(True)).distinct()
+    ).all()
+    zone_cities = db.scalars(
+        select(SupplierDeliveryZone.city)
+        .where(SupplierDeliveryZone.delivery_available.is_(True))
+        .distinct()
+    ).all()
+    regions = db.scalars(
+        select(Supplier.region).where(Supplier.is_active.is_(True)).distinct()
+    ).all()
+    supplier_types = db.scalars(
+        select(Supplier.supplier_type).where(Supplier.is_active.is_(True)).distinct()
+    ).all()
+
+    return PublicMetaResponse(
+        cities=sorted({c for c in [*supplier_cities, *zone_cities] if c}),
+        regions=sorted({r for r in regions if r}),
+        supplier_types=sorted({t for t in supplier_types if t}),
+    )
+
+
+@router.get("/suppliers", response_model=PaginatedSuppliersResponse)
+def list_suppliers(
+    q: str | None = Query(default=None, max_length=150),
+    city: str | None = Query(default=None, max_length=100),
+    region: str | None = Query(default=None, max_length=120),
+    category: str | None = Query(default=None, max_length=100),
+    verified_only: bool = Query(default=False),
+    delivery_available: bool = Query(default=False),
+    supplier_type: str | None = Query(default=None, max_length=64),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=12, ge=1, le=50),
+    db: Session = Depends(get_db),
+):
+    stmt: Select = select(Supplier).where(Supplier.is_active.is_(True))
+
+    if q and q.strip():
+        pattern = f"%{q.strip()}%"
+        stmt = stmt.where(
+            or_(
+                Supplier.name.ilike(pattern),
+                Supplier.description.ilike(pattern),
+                Supplier.city.ilike(pattern),
+                Supplier.products.any(
+                    (Product.is_active.is_(True)) & (Product.name.ilike(pattern))
+                ),
+            )
+        )
+
+    if city and city.strip():
+        city_val = city.strip()
+        stmt = stmt.where(
+            or_(
+                Supplier.city.ilike(city_val),
+                Supplier.delivery_zones.any(
+                    (SupplierDeliveryZone.city.ilike(city_val))
+                    & (SupplierDeliveryZone.delivery_available.is_(True))
+                ),
+            )
+        )
+
+    if region and region.strip():
+        stmt = stmt.where(Supplier.region.ilike(region.strip()))
+
+    if category and category.strip():
+        cat_slug = category.strip()
+        stmt = stmt.where(
+            Supplier.products.any(
+                (Product.is_active.is_(True))
+                & (Product.category.has(Category.slug == cat_slug))
+            )
+        )
+
+    if verified_only:
+        stmt = stmt.where(Supplier.verification_status == VerificationStatus.VERIFIED)
+
+    if delivery_available:
+        stmt = stmt.where(
+            Supplier.delivery_zones.any(SupplierDeliveryZone.delivery_available.is_(True))
+        )
+
+    if supplier_type and supplier_type.strip():
+        stmt = stmt.where(Supplier.supplier_type == supplier_type.strip())
+
+    total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+
+    suppliers = db.scalars(
+        stmt.options(
+            selectinload(Supplier.delivery_zones),
+            selectinload(Supplier.products).selectinload(Product.category),
+        )
+        .order_by(
+            (Supplier.verification_status == VerificationStatus.VERIFIED).desc(),
+            Supplier.name.asc(),
+        )
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+
+    items: list[SupplierSummaryPublic] = []
+    for s in suppliers:
+        active_products = [p for p in s.products if p.is_active]
+        cat_names = sorted({p.category.name_fr for p in active_products if p.category})
+        delivery_cities = sorted(
+            {z.city for z in s.delivery_zones if z.delivery_available}
+        )
+        items.append(
+            SupplierSummaryPublic(
+                id=s.id,
+                name=s.name,
+                slug=s.slug,
+                description=s.description,
+                supplier_type=s.supplier_type,
+                city=s.city,
+                region=s.region,
+                verification_status=s.verification_status,
+                is_verified=s.verification_status == VerificationStatus.VERIFIED,
+                delivery_cities=delivery_cities,
+                categories=cat_names,
+                product_previews=[_to_product_summary(p) for p in active_products[:3]],
+            )
+        )
+
+    return PaginatedSuppliersResponse(
+        items=items,
+        total=int(total),
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.get("/suppliers/{slug}", response_model=SupplierDetailPublic)
+def get_supplier_by_slug(slug: str, db: Session = Depends(get_db)):
+    supplier = db.scalar(
+        select(Supplier)
+        .where(Supplier.slug == slug, Supplier.is_active.is_(True))
+        .options(
+            selectinload(Supplier.delivery_zones),
+            selectinload(Supplier.products).selectinload(Product.category),
+        )
+    )
+    if not supplier:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Fournisseur introuvable.",
+        )
+
+    active_products = [p for p in supplier.products if p.is_active]
+    categories_map: dict[str, Category] = {}
+    for p in active_products:
+        if p.category and p.category.slug not in categories_map:
+            categories_map[p.category.slug] = p.category
+
+    return SupplierDetailPublic(
+        id=supplier.id,
+        name=supplier.name,
+        slug=supplier.slug,
+        description=supplier.description,
+        supplier_type=supplier.supplier_type,
+        city=supplier.city,
+        region=supplier.region,
+        address=supplier.address,
+        phone=supplier.phone,
+        email=supplier.email,
+        website=supplier.website,
+        verification_status=supplier.verification_status,
+        is_verified=supplier.verification_status == VerificationStatus.VERIFIED,
+        payment_terms=supplier.payment_terms,
+        business_hours=supplier.business_hours,
+        delivery_zones=[DeliveryZonePublic.model_validate(z) for z in supplier.delivery_zones],
+        categories=[
+            CategoryPublic(
+                id=c.id,
+                slug=c.slug,
+                name_fr=c.name_fr,
+                name_ar=c.name_ar,
+                description_fr=c.description_fr,
+                sort_order=c.sort_order,
+                product_count=sum(1 for p in active_products if p.category_id == c.id),
+            )
+            for c in sorted(categories_map.values(), key=lambda c: c.sort_order)
+        ],
+        products=[_to_product_summary(p) for p in active_products],
+    )
+
+
+@router.post("/suppliers/{slug}/ask", response_model=SupplierAskResponse)
+def ask_supplier_assistant(
+    slug: str,
+    payload: SupplierAskRequest,
+    db: Session = Depends(get_db),
+):
+    """Answer questions strictly from the supplier's verified profile and catalogue."""
+    supplier = db.scalar(
+        select(Supplier)
+        .where(Supplier.slug == slug, Supplier.is_active.is_(True))
+        .options(
+            selectinload(Supplier.delivery_zones),
+            selectinload(Supplier.products).selectinload(Product.category),
+        )
+    )
+    if not supplier:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Fournisseur introuvable.")
+
+    question_lower = payload.question.lower()
+    tokens = [t for t in re.findall(r"[a-zA-ZÀ-ÿ0-9]{2,}", question_lower) if t not in {"est", "que", "ce", "fournisseur", "propose", "avec", "pour", "des", "les", "une", "dans", "sur"}]
+
+    active_products = [p for p in supplier.products if p.is_active]
+    matched: list[Product] = []
+    for p in active_products:
+        haystack = " ".join(
+            [
+                p.name.lower(),
+                (p.description or "").lower(),
+                p.category.name_fr.lower() if p.category else "",
+                " ".join(str(v).lower() for v in (p.specifications or {}).values()),
+            ]
+        )
+        if any(tok in haystack for tok in tokens):
+            matched.append(p)
+
+    delivery_zones = [z for z in supplier.delivery_zones if z.delivery_available]
+    matched_zones = [z for z in delivery_zones if z.city.lower() in question_lower]
+
+    parts: list[str] = []
+    if matched:
+        lines = []
+        for p in matched[:4]:
+            price_text = (
+                f"{p.unit_price} {p.currency}/{p.unit} (prix confirmé)"
+                if p.price_confirmed and p.unit_price is not None
+                else "Prix sur demande"
+            )
+            lines.append(f"• {p.name} — {price_text}, min. {p.min_order_qty} {p.unit}")
+        parts.append(
+            f"D'après le catalogue enregistré de {supplier.name}, voici les produits correspondants :\n"
+            + "\n".join(lines)
+        )
+    elif any(k in question_lower for k in ("livraison", "livre", "livrer", "zone", "ville", "délai")):
+        if matched_zones:
+            zone_desc = ", ".join(
+                f"{z.city} (délai estimé {z.estimated_delay_days} j)" if z.estimated_delay_days else z.city
+                for z in matched_zones
+            )
+            parts.append(f"{supplier.name} couvre bien la livraison sur : {zone_desc}.")
+        elif delivery_zones:
+            cities = ", ".join(z.city for z in delivery_zones)
+            parts.append(f"Les zones de livraison renseignées par {supplier.name} sont : {cities}.")
+        else:
+            parts.append(f"{supplier.name} n'a pas encore renseigné de zones de livraison confirmées.")
+    elif any(k in question_lower for k in ("paiement", "horaire", "adresse", "contact", "vérifié")):
+        info = [f"Localisation : {supplier.city} ({supplier.region})."]
+        if supplier.payment_terms:
+            info.append(f"Conditions de paiement : {supplier.payment_terms}.")
+        if supplier.business_hours:
+            info.append(f"Horaires : {supplier.business_hours}.")
+        parts.append(" ".join(info))
+    else:
+        cities = ", ".join(z.city for z in delivery_zones) or supplier.city
+        parts.append(
+            f"Je n'ai pas trouvé de correspondance exacte dans le catalogue de {supplier.name} pour cette demande. "
+            f"Ce fournisseur propose {len(active_products)} produit(s) actif(s) et livre sur : {cities}. "
+            "Vous pouvez demander un devis pour confirmer la disponibilité."
+        )
+
+    return SupplierAskResponse(
+        answer="\n".join(parts),
+        matched_products=[_to_product_summary(p) for p in matched[:4]],
+        grounded_only=True,
+    )
+
+
+@router.get("/materials", response_model=PaginatedMaterialsResponse)
+def list_materials(
+    q: str | None = Query(default=None, max_length=150),
+    category: str | None = Query(default=None, max_length=100),
+    city: str | None = Query(default=None, max_length=100),
+    verified_only: bool = Query(default=False),
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=12, ge=1, le=50),
+    db: Session = Depends(get_db),
+):
+    stmt = (
+        select(Product)
+        .join(Product.supplier)
+        .join(Product.category)
+        .where(Product.is_active.is_(True), Supplier.is_active.is_(True))
+    )
+
+    if q and q.strip():
+        pattern = f"%{q.strip()}%"
+        stmt = stmt.where(
+            or_(
+                Product.name.ilike(pattern),
+                Product.description.ilike(pattern),
+                Supplier.name.ilike(pattern),
+            )
+        )
+
+    if category and category.strip():
+        stmt = stmt.where(Category.slug == category.strip())
+
+    if city and city.strip():
+        city_val = city.strip()
+        stmt = stmt.where(
+            or_(
+                Supplier.city.ilike(city_val),
+                Supplier.delivery_zones.any(
+                    (SupplierDeliveryZone.city.ilike(city_val))
+                    & (SupplierDeliveryZone.delivery_available.is_(True))
+                ),
+            )
+        )
+
+    if verified_only:
+        stmt = stmt.where(Supplier.verification_status == VerificationStatus.VERIFIED)
+
+    total = db.scalar(select(func.count()).select_from(stmt.subquery())) or 0
+
+    products = db.scalars(
+        stmt.options(
+            selectinload(Product.supplier),
+            selectinload(Product.category),
+        )
+        .order_by(
+            (Supplier.verification_status == VerificationStatus.VERIFIED).desc(),
+            Product.price_confirmed.desc(),
+            Product.name.asc(),
+        )
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).all()
+
+    items = [
+        MaterialItemPublic(
+            id=p.id,
+            name=p.name,
+            slug=p.slug,
+            description=p.description,
+            specifications=p.specifications or {},
+            unit=p.unit,
+            min_order_qty=p.min_order_qty,
+            price_confirmed=p.price_confirmed,
+            unit_price=p.unit_price if p.price_confirmed else None,
+            currency=p.currency,
+            availability_status=p.availability_status,
+            price_updated_at=p.price_updated_at,
+            category_slug=p.category.slug,
+            category_name=p.category.name_fr,
+            supplier_id=p.supplier.id,
+            supplier_name=p.supplier.name,
+            supplier_slug=p.supplier.slug,
+            supplier_city=p.supplier.city,
+            supplier_verified=p.supplier.verification_status == VerificationStatus.VERIFIED,
+        )
+        for p in products
+    ]
+
+    return PaginatedMaterialsResponse(
+        items=items,
+        total=int(total),
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.post("/conversations", response_model=StartConversationResponse, status_code=status.HTTP_201_CREATED)
+def start_public_conversation(
+    payload: StartConversationRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Create a conversation for an authenticated user from the homepage or supplier page."""
+    initial_text = payload.initial_message.strip()
+    title = initial_text[:72] + ("..." if len(initial_text) > 72 else "")
+
+    conv = Conversation(
+        user_id=current_user.id,
+        title=title,
+        context_jsonb={"initial_query": initial_text},
+    )
+    db.add(conv)
+    db.flush()
+
+    db.add(
+        Message(
+            conversation_id=conv.id,
+            role="user",
+            content=initial_text,
+            structured_blocks=[],
+        )
+    )
+    db.commit()
+    db.refresh(conv)
+
+    return StartConversationResponse(
+        conversation_id=conv.id,
+        title=conv.title,
+        guest_session_id=None,
+    )
+
+
+@router.get("/conversations/{conversation_id}")
+def get_public_conversation_preview(
+    conversation_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Read a conversation owned by the current authenticated user."""
+    conv = db.scalar(
+        select(Conversation)
+        .where(Conversation.id == conversation_id)
+        .options(selectinload(Conversation.messages))
+    )
+    if not conv:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Conversation introuvable.")
+
+    if conv.user_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Accès refusé à cette conversation.")
+
+    return {
+        "id": str(conv.id),
+        "title": conv.title,
+        "context": conv.context_jsonb,
+        "messages": [
+            {
+                "id": str(m.id),
+                "role": m.role,
+                "content": m.content,
+                "structured_blocks": m.structured_blocks,
+                "created_at": m.created_at.isoformat(),
+            }
+            for m in conv.messages
+        ],
+    }
+
+
+@router.post(
+    "/supplier-applications",
+    response_model=SupplierApplicationResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def submit_supplier_application(
+    payload: SupplierApplicationRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    normalized_email = payload.email.strip().lower()
+    if db.scalar(select(User).where(User.email == normalized_email)):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Un compte existe déjà avec cette adresse e-mail.",
+        )
+
+    base_slug = _slugify(payload.company_name)
+    slug = base_slug
+    suffix = 2
+    while db.scalar(select(Supplier).where(Supplier.slug == slug)):
+        slug = f"{base_slug}-{suffix}"
+        suffix += 1
+
+    user = User(
+        email=normalized_email,
+        password_hash=hash_password(payload.password),
+        full_name=payload.full_name.strip(),
+        phone=payload.phone.strip(),
+        city=payload.city.strip(),
+        role=UserRole.SUPPLIER,
+    )
+    db.add(user)
+    db.flush()
+
+    supplier = Supplier(
+        name=payload.company_name.strip(),
+        slug=slug,
+        description=payload.description.strip() if payload.description else None,
+        supplier_type=payload.supplier_type.strip(),
+        city=payload.city.strip(),
+        region=payload.region.strip(),
+        address=payload.address.strip() if payload.address else None,
+        phone=payload.phone.strip(),
+        email=normalized_email,
+        verification_status=VerificationStatus.PENDING,
+    )
+    db.add(supplier)
+    db.flush()
+
+    db.add(
+        SupplierMember(
+            supplier_id=supplier.id,
+            user_id=user.id,
+            member_role="owner",
+        )
+    )
+
+    cities = {c.strip() for c in payload.delivery_cities if c.strip()} or {payload.city.strip()}
+    for c in sorted(cities):
+        db.add(
+            SupplierDeliveryZone(
+                supplier_id=supplier.id,
+                city=c,
+                region=payload.region.strip(),
+                delivery_available=True,
+            )
+        )
+
+    access_token, raw_refresh = _issue_session_tokens(db, user, request, response)
+    db.commit()
+
+    return SupplierApplicationResponse(
+        supplier_id=supplier.id,
+        supplier_slug=supplier.slug,
+        verification_status=supplier.verification_status,
+        access_token=access_token,
+        refresh_token=raw_refresh,
+    )
