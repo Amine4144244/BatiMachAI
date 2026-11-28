@@ -131,6 +131,28 @@ def _serialize_quotation(q: Quotation) -> SupplierQuotationResponse:
     )
 
 
+def _validate_public_media(
+    db: Session,
+    media_id: uuid.UUID,
+    expected_purpose: str,
+    current_user: User,
+    existing_media_id: uuid.UUID | None = None,
+) -> uuid.UUID:
+    """Verify an uploaded MediaFile exists, is public, matches purpose, and belongs to the caller."""
+    media = db.scalar(select(MediaFile).where(MediaFile.id == media_id))
+    if (
+        not media
+        or not media.is_public
+        or media.purpose != expected_purpose
+        or (media.uploaded_by_user_id != current_user.id and media.id != existing_media_id)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Fichier image invalide ou non autorisé.",
+        )
+    return media.id
+
+
 def _serialize_product(db: Session, p: Product) -> SupplierProductResponse:
     image_url = None
     if p.image_file_id:
@@ -315,10 +337,15 @@ def update_supplier_profile(
     sup.business_hours = payload.business_hours.strip() if payload.business_hours else None
 
     if payload.logo_file_id:
-        media = db.scalar(select(MediaFile).where(MediaFile.id == payload.logo_file_id))
-        if not media:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Logo introuvable.")
-        sup.logo_file_id = media.id
+        sup.logo_file_id = _validate_public_media(
+            db,
+            payload.logo_file_id,
+            "supplier_logo",
+            current_user,
+            existing_media_id=sup.logo_file_id,
+        )
+    else:
+        sup.logo_file_id = None
 
     # Replace delivery zones
     for z in list(sup.delivery_zones):
@@ -414,6 +441,12 @@ def create_supplier_product(
         slug = f"{base_slug}-{idx}"
         idx += 1
 
+    image_file_id = (
+        _validate_public_media(db, payload.image_file_id, "product_image", current_user)
+        if payload.image_file_id
+        else None
+    )
+
     now = datetime.now(timezone.utc)
     prod = Product(
         supplier_id=sup.id,
@@ -428,7 +461,7 @@ def create_supplier_product(
         unit_price=payload.unit_price if payload.price_confirmed else None,
         availability_status=payload.availability_status,
         stock_quantity=payload.stock_quantity,
-        image_file_id=payload.image_file_id,
+        image_file_id=image_file_id,
         price_updated_at=now if payload.price_confirmed else None,
         is_active=payload.is_active,
     )
@@ -465,6 +498,18 @@ def update_supplier_product(
             detail="Un tarif unitaire est requis lorsque le prix est confirmé.",
         )
 
+    image_file_id = (
+        _validate_public_media(
+            db,
+            payload.image_file_id,
+            "product_image",
+            current_user,
+            existing_media_id=prod.image_file_id,
+        )
+        if payload.image_file_id
+        else None
+    )
+
     prod.category_id = category.id
     prod.name = payload.name.strip()
     prod.description = payload.description.strip() if payload.description else None
@@ -475,7 +520,7 @@ def update_supplier_product(
     prod.unit_price = payload.unit_price if payload.price_confirmed else None
     prod.availability_status = payload.availability_status
     prod.stock_quantity = payload.stock_quantity
-    prod.image_file_id = payload.image_file_id
+    prod.image_file_id = image_file_id
     prod.is_active = payload.is_active
     if payload.price_confirmed:
         prod.price_updated_at = datetime.now(timezone.utc)

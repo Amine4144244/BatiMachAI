@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileText, Plus, Save, Trash2, Upload } from "lucide-react";
+import { FileText, ImagePlus, Plus, Save, Trash2, Upload, X } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { SupplierLayout } from "@/components/layout/SupplierLayout";
 import { Badge } from "@/components/ui/Badge";
@@ -64,6 +64,10 @@ export function SupplierProfilePage() {
   const [paymentTerms, setPaymentTerms] = useState("");
   const [businessHours, setBusinessHours] = useState("");
   const [zones, setZones] = useState<ZoneItem[]>([]);
+  const [logoFileId, setLogoFileId] = useState<string | null>(null);
+  const [logoUrl, setLogoUrl] = useState<string | null>(null);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [logoError, setLogoError] = useState<string | null>(null);
   const [docType, setDocType] = useState("rc");
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -82,6 +86,8 @@ export function SupplierProfilePage() {
     setPaymentTerms(data.payment_terms ?? "");
     setBusinessHours(data.business_hours ?? "");
     setZones(data.delivery_zones);
+    setLogoFileId(data.logo_file_id);
+    setLogoUrl(data.logo_url);
   }, [data]);
 
   const saveMutation = useMutation({
@@ -100,15 +106,38 @@ export function SupplierProfilePage() {
           website: website || null,
           payment_terms: paymentTerms || null,
           business_hours: businessHours || null,
-          logo_file_id: data?.logo_file_id ?? null,
+          logo_file_id: logoFileId,
           delivery_zones: zones.filter((z) => z.city.trim()),
         }),
       }),
     onSuccess: (updated) => {
       queryClient.setQueryData(["supplier", "profile"], updated);
-      setSavedNotice("Profil et zones de livraison enregistrés.");
+      setLogoFileId(updated.logo_file_id);
+      setLogoUrl(updated.logo_url);
+      setSavedNotice("Profil, logo et zones de livraison enregistrés.");
     },
   });
+
+  const handleUploadLogo = async (file: File) => {
+    setLogoError(null);
+    setSavedNotice(null);
+    setUploadingLogo(true);
+    try {
+      const formData = new FormData();
+      formData.append("purpose", "supplier_logo");
+      formData.append("file", file);
+      const uploaded = await apiFetch<{ id: string; url: string }>("/api/files/upload", {
+        method: "POST",
+        body: formData,
+      });
+      setLogoFileId(uploaded.id);
+      setLogoUrl(uploaded.url);
+    } catch (err) {
+      setLogoError(err instanceof Error ? err.message : "Échec du téléversement du logo.");
+    } finally {
+      setUploadingLogo(false);
+    }
+  };
 
   const handleUploadDoc = async (file: File) => {
     setUploadError(null);
@@ -167,6 +196,79 @@ export function SupplierProfilePage() {
               </CardHeader>
               <CardContent>
                 <form onSubmit={handleSubmit} className="space-y-4">
+                  {/* Company Logo Upload */}
+                  <div className="rounded-xl bg-tint p-3.5 ring-1 ring-black/[0.06] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="flex items-center gap-3.5">
+                      <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white ring-1 ring-black/[0.08]">
+                        {logoUrl ? (
+                          <img
+                            src={logoUrl}
+                            alt={name || "Logo entreprise"}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-full w-full items-center justify-center bg-[#0C0600] font-heading text-sm font-bold text-white">
+                            {(name || "BM")
+                              .split(" ")
+                              .slice(0, 2)
+                              .map((w) => w[0])
+                              .join("")
+                              .toUpperCase()}
+                          </div>
+                        )}
+                      </div>
+                      <div className="space-y-0.5">
+                        <div className="text-xs font-semibold text-[#0C0600]">
+                          Logo de l&apos;entreprise
+                        </div>
+                        <p className="text-[11px] text-muted">
+                          JPG, PNG ou WebP (max 10 Mo). Affiché sur votre fiche publique.
+                        </p>
+                        {logoError && (
+                          <p className="text-[11px] font-medium text-error">{logoError}</p>
+                        )}
+                        {logoFileId !== data.logo_file_id && !logoError && (
+                          <p className="text-[11px] font-medium text-[#EB7215]">
+                            Modification en attente : cliquez sur « Enregistrer le profil ».
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <label className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#DCDCDC] bg-white px-3 text-xs font-medium text-ink hover:border-[#EB7215]/60 hover:bg-tint cursor-pointer transition-colors">
+                        <ImagePlus className="h-3.5 w-3.5 text-[#EB7215]" />
+                        <span>{uploadingLogo ? "Envoi..." : logoUrl ? "Changer" : "Téléverser"}</span>
+                        <input
+                          type="file"
+                          accept=".png,.jpg,.jpeg,.webp"
+                          disabled={uploadingLogo}
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) void handleUploadLogo(f);
+                            e.target.value = "";
+                          }}
+                        />
+                      </label>
+                      {logoUrl && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLogoFileId(null);
+                            setLogoUrl(null);
+                            setLogoError(null);
+                          }}
+                          aria-label="Retirer le logo"
+                          className="inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-medium text-muted hover:bg-white hover:text-error cursor-pointer"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                          Retirer
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div>
                       <label className="block text-xs font-medium text-ink mb-1">

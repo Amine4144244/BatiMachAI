@@ -34,19 +34,33 @@ export function MaterialCard({ item }: { item: MaterialItemPublic }) {
         proximity={80}
         className="group relative flex w-full flex-col justify-between rounded-2xl p-0 ring-1 ring-black/[0.08] shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-colors hover:ring-[#EB7215]/60"
       >
-        {/* Top dashed orange grid wash */}
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-32 bg-dashed-grid-fade" />
+        {item.image_url ? (
+          <div className="relative h-36 w-full overflow-hidden bg-tint border-b border-black/[0.06]">
+            <img
+              src={item.image_url}
+              alt={item.name}
+              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+            />
+            <div className="absolute right-3 top-3">
+              <Badge variant={avail.variant}>{avail.label}</Badge>
+            </div>
+          </div>
+        ) : (
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-32 bg-dashed-grid-fade" />
+        )}
 
         <div className="relative p-4 space-y-3">
-          {/* Header row: 48x48 category tile + availability badge */}
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-white p-1.5 ring-1 ring-black/[0.06] shadow-2xs">
-              <div className="flex h-full w-full items-center justify-center rounded-lg bg-[#FDF1E8] text-[#EB7215]">
-                <Layers className="h-4 w-4" />
+          {/* Header row: 48x48 category tile + availability badge when no product photo */}
+          {!item.image_url && (
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-white p-1.5 ring-1 ring-black/[0.06] shadow-2xs">
+                <div className="flex h-full w-full items-center justify-center rounded-lg bg-[#FDF1E8] text-[#EB7215]">
+                  <Layers className="h-4 w-4" />
+                </div>
               </div>
+              <Badge variant={avail.variant}>{avail.label}</Badge>
             </div>
-            <Badge variant={avail.variant}>{avail.label}</Badge>
-          </div>
+          )}
 
           {/* Supplier + Title */}
           <div>

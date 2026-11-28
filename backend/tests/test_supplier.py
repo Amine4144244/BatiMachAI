@@ -142,3 +142,119 @@ def test_supplier_role_and_tenant_isolation(client, db_session):
     assert analytics.status_code == 200
     assert analytics.json()["accepted_quotations"] >= 1
     assert Decimal(str(analytics.json()["accepted_volume_mad"])) >= Decimal("9720.00")
+
+
+def test_supplier_logo_and_product_image_uploads(client):
+    png_bytes = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+    atlas_token = _login(client, "contact@atlas-materiaux.ma")
+    maghreb_token = _login(client, "ventes@maghreb-acier.ma")
+    atlas_headers = {"Authorization": f"Bearer {atlas_token}"}
+
+    # Upload supplier logo
+    logo_up = client.post(
+        "/api/files/upload",
+        data={"purpose": "supplier_logo"},
+        files={"file": ("atlas_logo.png", png_bytes, "image/png")},
+        headers=atlas_headers,
+    )
+    assert logo_up.status_code == 201
+    logo_data = logo_up.json()
+
+    # Fetch current profile and attach logo
+    profile_res = client.get("/api/supplier/profile", headers=atlas_headers)
+    assert profile_res.status_code == 200
+    profile = profile_res.json()
+
+    update_res = client.put(
+        "/api/supplier/profile",
+        headers=atlas_headers,
+        json={
+            "name": profile["name"],
+            "description": profile["description"],
+            "supplier_type": profile["supplier_type"],
+            "city": profile["city"],
+            "region": profile["region"],
+            "address": profile["address"],
+            "phone": profile["phone"],
+            "email": profile["email"],
+            "website": profile["website"],
+            "payment_terms": profile["payment_terms"],
+            "business_hours": profile["business_hours"],
+            "logo_file_id": logo_data["id"],
+            "delivery_zones": profile["delivery_zones"],
+        },
+    )
+    assert update_res.status_code == 200
+    assert update_res.json()["logo_file_id"] == logo_data["id"]
+    assert update_res.json()["logo_url"] == logo_data["url"]
+
+    # Public supplier detail exposes logo_url
+    public_sup = client.get(f"/api/public/suppliers/{profile['slug']}")
+    assert public_sup.status_code == 200
+    assert public_sup.json()["logo_url"] == logo_data["url"]
+
+    # Upload product image & create product with image_file_id
+    prod_img_up = client.post(
+        "/api/files/upload",
+        data={"purpose": "product_image"},
+        files={"file": ("ciment_photo.png", png_bytes, "image/png")},
+        headers=atlas_headers,
+    )
+    assert prod_img_up.status_code == 201
+    prod_img = prod_img_up.json()
+
+    # Wrong purpose rejected when creating product
+    wrong_purpose = client.post(
+        "/api/supplier/products",
+        headers=atlas_headers,
+        json={
+            "category_slug": "ciment-beton",
+            "name": "Ciment Test Wrong Image",
+            "unit": "sac 50 kg",
+            "min_order_qty": 10,
+            "price_confirmed": False,
+            "availability_status": "in_stock",
+            "image_file_id": logo_data["id"],
+        },
+    )
+    assert wrong_purpose.status_code == 400
+
+    # Cross-tenant image rejected
+    cross_tenant = client.post(
+        "/api/supplier/products",
+        headers={"Authorization": f"Bearer {maghreb_token}"},
+        json={
+            "category_slug": "acier-ferraillage",
+            "name": "Acier Vol Image",
+            "unit": "tonne",
+            "min_order_qty": 1,
+            "price_confirmed": False,
+            "availability_status": "in_stock",
+            "image_file_id": prod_img["id"],
+        },
+    )
+    assert cross_tenant.status_code == 400
+
+    # Valid product creation with image_file_id
+    created = client.post(
+        "/api/supplier/products",
+        headers=atlas_headers,
+        json={
+            "category_slug": "ciment-beton",
+            "name": "Ciment Image Test",
+            "unit": "sac 50 kg",
+            "min_order_qty": 10,
+            "price_confirmed": True,
+            "unit_price": 80,
+            "availability_status": "in_stock",
+            "image_file_id": prod_img["id"],
+        },
+    )
+    assert created.status_code == 201
+    assert created.json()["image_file_id"] == prod_img["id"]
+    assert created.json()["image_url"] == prod_img["url"]
+
+    # Public materials endpoint exposes image_url
+    mats = client.get("/api/public/materials?q=Ciment+Image+Test")
+    assert mats.status_code == 200
+    assert mats.json()["items"][0]["image_url"] == prod_img["url"]

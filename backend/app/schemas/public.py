@@ -44,6 +44,7 @@ class ProductSummaryPublic(BaseModel):
     currency: str
     availability_status: AvailabilityStatus
     specifications: dict
+    image_url: str | None = None
 
 
 class SupplierSummaryPublic(BaseModel):
@@ -54,6 +55,7 @@ class SupplierSummaryPublic(BaseModel):
     supplier_type: str
     city: str
     region: str
+    logo_url: str | None = None
     verification_status: VerificationStatus
     is_verified: bool
     delivery_cities: list[str]
@@ -80,6 +82,7 @@ class MaterialItemPublic(BaseModel):
     unit_price: Decimal | None
     currency: str
     availability_status: AvailabilityStatus
+    image_url: str | None = None
     price_updated_at: datetime | None
     category_slug: str
     category_name: str
@@ -109,6 +112,7 @@ class SupplierDetailPublic(BaseModel):
     phone: str | None
     email: str | None
     website: str | None
+    logo_url: str | None = None
     verification_status: VerificationStatus
     is_verified: bool
     payment_terms: str | None

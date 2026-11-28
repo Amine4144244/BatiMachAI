@@ -69,9 +69,17 @@ export function SupplierCard({ supplier }: { supplier: SupplierSummaryPublic }) 
           <div className="relative px-4 pb-4">
             <div className="-mt-7 mb-3 flex items-end justify-between gap-2">
               <div className="flex h-[52px] w-[52px] items-center justify-center rounded-xl bg-white p-1.5 ring-1 ring-black/[0.08] shadow-xs">
-                <div className="flex h-full w-full items-center justify-center rounded-lg bg-[#0C0600] font-heading text-sm font-bold text-white">
-                  {initials}
-                </div>
+                {supplier.logo_url ? (
+                  <img
+                    src={supplier.logo_url}
+                    alt={supplier.name}
+                    className="h-full w-full rounded-lg object-cover"
+                  />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center rounded-lg bg-[#0C0600] font-heading text-sm font-bold text-white">
+                    {initials}
+                  </div>
+                )}
               </div>
               {supplier.is_verified ? (
                 <Badge variant="verified">

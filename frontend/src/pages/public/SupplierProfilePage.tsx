@@ -133,9 +133,17 @@ export function SupplierProfilePage() {
           {supplier && (
             <div className="mt-6 text-center">
               <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-white p-1.5 ring-1 ring-black/[0.08] shadow-xs">
-                <div className="flex h-full w-full items-center justify-center rounded-xl bg-[#0C0600] font-heading text-lg font-bold text-white">
-                  {initials}
-                </div>
+                {supplier.logo_url ? (
+                  <img
+                    src={supplier.logo_url}
+                    alt={supplier.name}
+                    className="h-full w-full rounded-xl object-cover"
+                  />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center rounded-xl bg-[#0C0600] font-heading text-lg font-bold text-white">
+                    {initials}
+                  </div>
+                )}
               </div>
 
               <div className="mt-4 flex flex-wrap items-center justify-center gap-2.5">
@@ -352,6 +360,15 @@ export function SupplierProfilePage() {
                         className="rounded-2xl p-0 ring-1 ring-black/[0.08]"
                       >
                         <CardHeader className="pb-2">
+                          {prod.image_url && (
+                            <div className="mb-3 h-36 w-full overflow-hidden rounded-xl bg-tint ring-1 ring-black/[0.06]">
+                              <img
+                                src={prod.image_url}
+                                alt={prod.name}
+                                className="h-full w-full object-cover"
+                              />
+                            </div>
+                          )}
                           <div className="flex items-center justify-between gap-2">
                             <Badge variant="orange">{prod.category_name}</Badge>
                             <span className="text-xs font-semibold tabular-nums text-[#0C0600]">

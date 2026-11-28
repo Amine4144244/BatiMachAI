@@ -1,5 +1,6 @@
 import re
 import unicodedata
+import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy import Select, func, or_, select
@@ -18,7 +19,7 @@ from app.models.catalogue import (
     VerificationStatus,
 )
 from app.models.chat import Conversation, Message
-from app.models.identity import User, UserRole
+from app.models.identity import MediaFile, User, UserRole
 from app.schemas.public import (
     CategoryPublic,
     DeliveryZonePublic,
@@ -46,7 +47,16 @@ def _slugify(text: str) -> str:
     return slug or "fournisseur"
 
 
-def _to_product_summary(product: Product) -> ProductSummaryPublic:
+def _load_media_urls(db: Session, file_ids: list[uuid.UUID | None]) -> dict[uuid.UUID, str]:
+    ids = [fid for fid in file_ids if fid is not None]
+    if not ids:
+        return {}
+    rows = db.scalars(select(MediaFile).where(MediaFile.id.in_(ids), MediaFile.is_public.is_(True))).all()
+    return {row.id: row.url for row in rows}
+
+
+def _to_product_summary(product: Product, media_urls: dict[uuid.UUID, str] | None = None) -> ProductSummaryPublic:
+    image_url = media_urls.get(product.image_file_id) if (media_urls and product.image_file_id) else None
     return ProductSummaryPublic(
         id=product.id,
         name=product.name,
@@ -60,6 +70,7 @@ def _to_product_summary(product: Product) -> ProductSummaryPublic:
         currency=product.currency,
         availability_status=product.availability_status,
         specifications=product.specifications or {},
+        image_url=image_url,
     )
 
 
@@ -195,6 +206,13 @@ def list_suppliers(
         .limit(page_size)
     ).all()
 
+    media_ids: list[uuid.UUID | None] = [s.logo_file_id for s in suppliers]
+    for s in suppliers:
+        for p in s.products:
+            if p.is_active:
+                media_ids.append(p.image_file_id)
+    media_urls = _load_media_urls(db, media_ids)
+
     items: list[SupplierSummaryPublic] = []
     for s in suppliers:
         active_products = [p for p in s.products if p.is_active]
@@ -211,11 +229,12 @@ def list_suppliers(
                 supplier_type=s.supplier_type,
                 city=s.city,
                 region=s.region,
+                logo_url=media_urls.get(s.logo_file_id) if s.logo_file_id else None,
                 verification_status=s.verification_status,
                 is_verified=s.verification_status == VerificationStatus.VERIFIED,
                 delivery_cities=delivery_cities,
                 categories=cat_names,
-                product_previews=[_to_product_summary(p) for p in active_products[:3]],
+                product_previews=[_to_product_summary(p, media_urls) for p in active_products[:3]],
             )
         )
 
@@ -244,6 +263,7 @@ def get_supplier_by_slug(slug: str, db: Session = Depends(get_db)):
         )
 
     active_products = [p for p in supplier.products if p.is_active]
+    media_urls = _load_media_urls(db, [supplier.logo_file_id, *(p.image_file_id for p in active_products)])
     categories_map: dict[str, Category] = {}
     for p in active_products:
         if p.category and p.category.slug not in categories_map:
@@ -261,6 +281,7 @@ def get_supplier_by_slug(slug: str, db: Session = Depends(get_db)):
         phone=supplier.phone,
         email=supplier.email,
         website=supplier.website,
+        logo_url=media_urls.get(supplier.logo_file_id) if supplier.logo_file_id else None,
         verification_status=supplier.verification_status,
         is_verified=supplier.verification_status == VerificationStatus.VERIFIED,
         payment_terms=supplier.payment_terms,
@@ -278,7 +299,7 @@ def get_supplier_by_slug(slug: str, db: Session = Depends(get_db)):
             )
             for c in sorted(categories_map.values(), key=lambda c: c.sort_order)
         ],
-        products=[_to_product_summary(p) for p in active_products],
+        products=[_to_product_summary(p, media_urls) for p in active_products],
     )
 
 
@@ -429,6 +450,7 @@ def list_materials(
         .limit(page_size)
     ).all()
 
+    media_urls = _load_media_urls(db, [p.image_file_id for p in products])
     items = [
         MaterialItemPublic(
             id=p.id,
@@ -442,6 +464,7 @@ def list_materials(
             unit_price=p.unit_price if p.price_confirmed else None,
             currency=p.currency,
             availability_status=p.availability_status,
+            image_url=media_urls.get(p.image_file_id) if p.image_file_id else None,
             price_updated_at=p.price_updated_at,
             category_slug=p.category.slug,
             category_name=p.category.name_fr,

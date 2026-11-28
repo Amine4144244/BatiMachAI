@@ -120,6 +120,7 @@ export interface ProductSummaryPublic {
   currency: string;
   availability_status: "in_stock" | "on_order" | "out_of_stock" | "unconfirmed";
   specifications: Record<string, string | number | boolean>;
+  image_url: string | null;
 }
 
 export interface SupplierSummaryPublic {
@@ -130,6 +131,7 @@ export interface SupplierSummaryPublic {
   supplier_type: string;
   city: string;
   region: string;
+  logo_url: string | null;
   verification_status: string;
   is_verified: boolean;
   delivery_cities: string[];
@@ -165,6 +167,7 @@ export interface SupplierDetailPublic {
   phone: string | null;
   email: string | null;
   website: string | null;
+  logo_url: string | null;
   verification_status: string;
   is_verified: boolean;
   payment_terms: string | null;
@@ -186,6 +189,7 @@ export interface MaterialItemPublic {
   unit_price: string | null;
   currency: string;
   availability_status: "in_stock" | "on_order" | "out_of_stock" | "unconfirmed";
+  image_url: string | null;
   price_updated_at: string | null;
   category_slug: string;
   category_name: string;
