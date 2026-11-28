@@ -27,7 +27,30 @@
 
   --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-heading: "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-mono: "Geist Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+:root {
+  --ed-surface: #FFFFFF;
+  --ed-tint: #F8F9FA;
+  --ed-tint-2: #EEF0F3;
+  --ed-espresso: #0C0600;
+  --ed-espresso-hover: #1C1008;
+  --ed-ink: #0F172A;
+  --ed-muted: #64748B;
+  --ed-line: rgba(12, 6, 0, 0.12);
+  --ed-hairline: rgba(12, 6, 0, 0.08);
+  --ed-field-edge: rgba(12, 6, 0, 0.14);
+  --ed-outline-edge: rgba(12, 6, 0, 0.28);
+  --ed-scrim: rgba(12, 6, 0, 0.35);
+
+  --ed-shadow-hairline: 0 0 0 1px rgba(12, 6, 0, 0.08);
+  --ed-shadow-rest: 0 0 0 1px rgba(12, 6, 0, 0.07), 0 1px 2px rgba(12, 6, 0, 0.04);
+  --ed-shadow-float: 0 12px 32px rgba(12, 6, 0, 0.12), 0 2px 6px rgba(12, 6, 0, 0.06), 0 0 0 1px rgba(12, 6, 0, 0.05);
+  --ed-shadow-active: 0 24px 60px rgba(12, 6, 0, 0.14), 0 0 0 1px rgba(12, 6, 0, 0.05);
+  --ed-shadow-stack: 0 -1px 0 rgba(12, 6, 0, 0.04), 0 -18px 40px -24px rgba(12, 6, 0, 0.22);
+  --ed-shadow-mockup: 0 30px 70px -20px rgba(12, 6, 0, 0.28), 0 0 0 1px rgba(12, 6, 0, 0.08);
+  --ed-focus-ring: 0 0 0 2px #FFFFFF, 0 0 0 4px #F97316;
 }
 
 @layer base {
@@ -63,7 +86,7 @@
   mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 0) 100%);
 }
 
-/* Continuous 5s linear animated gradient border fallback */
+/* Continuous 5s linear animated gradient border for preserved hero search bar */
 @keyframes gradient-flow {
   0% {
     background-position: 0% 50%;
@@ -84,4 +107,355 @@
 
 .dark-espresso-band {
   background: linear-gradient(180deg, #0C0600 0%, #140B03 55%, #1C1008 100%);
+}
+
+/* ============================================================================
+   Editorial Redesign System (Public Pages — Cartage structural grammar + BatiMatch palette)
+   ============================================================================ */
+
+.ed-shell {
+  font-family: var(--font-sans);
+  font-weight: 400;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.ed-shell h1,
+.ed-shell h2,
+.ed-shell h3,
+.ed-shell .ed-display {
+  font-family: var(--font-sans);
+  font-weight: 400;
+  font-style: normal;
+  text-wrap: balance;
+}
+
+.ed-shell p {
+  text-wrap: pretty;
+}
+
+.ed-shell :is(a, button, summary, input, select, textarea):focus-visible {
+  outline: none;
+  box-shadow: var(--ed-focus-ring);
+}
+
+/* Fluid Typography Scale */
+.ed-h-xl {
+  font-size: clamp(34px, 4.1vw, 56px);
+  line-height: 1.06;
+  letter-spacing: -0.036em;
+  font-weight: 400;
+}
+
+.ed-h-l {
+  font-size: clamp(34px, 4.6vw, 66px);
+  line-height: 1.02;
+  letter-spacing: -0.044em;
+  font-weight: 400;
+}
+
+.ed-h-m {
+  font-size: clamp(24px, 2.5vw, 34px);
+  line-height: 1.12;
+  letter-spacing: -0.025em;
+  font-weight: 400;
+}
+
+.ed-h-stack {
+  font-size: clamp(32px, 3.8vw, 56px);
+  line-height: 1.03;
+  letter-spacing: -0.04em;
+  font-weight: 400;
+}
+
+.ed-lede {
+  font-size: clamp(16px, 1.45vw, 20px);
+  line-height: 1.45;
+  letter-spacing: -0.01em;
+  font-weight: 400;
+}
+
+@media (max-width: 640px) {
+  .ed-h-xl {
+    font-size: clamp(28px, 7.6vw, 36px);
+    line-height: 1.08;
+    letter-spacing: -0.032em;
+  }
+  .ed-h-l {
+    font-size: 30px;
+    line-height: 1.08;
+    letter-spacing: -0.035em;
+  }
+  .ed-h-stack {
+    font-size: 28px;
+    line-height: 1.06;
+  }
+}
+
+/* Containers */
+.ed-wrap {
+  width: 100%;
+  max-width: 1200px;
+  margin-inline: auto;
+  padding-inline: 48px;
+}
+
+.ed-wide {
+  width: 100%;
+  max-width: 1360px;
+  margin-inline: auto;
+  padding-inline: 32px;
+}
+
+@media (min-width: 1441px) {
+  .ed-wrap {
+    max-width: none;
+    padding-inline: clamp(80px, 7vw, 180px);
+  }
+  .ed-wide {
+    max-width: none;
+    padding-inline: clamp(32px, 2.5vw, 60px);
+  }
+}
+
+@media (max-width: 640px) {
+  .ed-wrap {
+    padding-inline: 20px;
+  }
+  .ed-wide {
+    padding-inline: 12px;
+  }
+}
+
+/* Signature Roll Hover Microinteraction */
+.ed-roll-wrap {
+  display: inline-block;
+  overflow: hidden;
+  line-height: 1.25;
+  vertical-align: middle;
+}
+
+.ed-roll-text {
+  display: inline-block;
+  text-shadow: 0 2.6em currentColor;
+  transition: transform 0.4s cubic-bezier(0.2, 0.8, 0.2, 1);
+  will-change: transform;
+}
+
+.ed-roll-trigger:hover .ed-roll-text,
+.ed-roll-trigger:focus-visible .ed-roll-text {
+  transform: translateY(-2.6em);
+}
+
+/* Hero Ambient Video Overlay */
+.ed-hero-ov {
+  position: relative;
+  margin-top: -72px;
+  min-height: min(100svh, 940px);
+  padding-top: 96px;
+  padding-bottom: 56px;
+  background-color: var(--ed-espresso);
+  overflow: hidden;
+}
+
+.ed-hero-veil {
+  background:
+    linear-gradient(180deg, rgba(12, 6, 0, 0.62) 0%, rgba(12, 6, 0, 0.22) 26%, rgba(12, 6, 0, 0.72) 100%),
+    radial-gradient(ellipse 85% 75% at 50% 45%, rgba(12, 6, 0, 0.56) 0%, rgba(12, 6, 0, 0.34) 100%);
+}
+
+/* Contained Video Stage (.stage) */
+.ed-stage {
+  position: relative;
+  border-radius: 24px;
+  height: min(86vh, 800px);
+  min-height: 520px;
+  overflow: hidden;
+  background-color: var(--ed-espresso);
+  box-shadow: var(--ed-shadow-rest);
+}
+
+@media (max-width: 640px) {
+  .ed-stage {
+    border-radius: 18px;
+    min-height: 440px;
+    height: auto;
+  }
+}
+
+/* Sticky Stacking Feature Cards (.scard) */
+.ed-scard {
+  background-color: var(--ed-tint);
+  border-radius: 24px;
+  box-shadow: var(--ed-shadow-hairline), var(--ed-shadow-stack);
+}
+
+@media (max-width: 640px) {
+  .ed-scard {
+    border-radius: 18px;
+  }
+}
+
+/* Subtle CSS Scroll-Driven Stage Reveal */
+@supports (animation-timeline: view()) {
+  @keyframes edStageGrow {
+    from {
+      transform: scale(0.95);
+      border-radius: 36px;
+    }
+    to {
+      transform: scale(1);
+      border-radius: 24px;
+    }
+  }
+  .ed-stage-grow {
+    animation: edStageGrow linear both;
+    animation-timeline: view();
+    animation-range: entry 0% cover 40%;
+  }
+}
+
+/* Telemetry Micro-Animations for Bottom-Docked UI Mockups */
+@keyframes edPulseDot {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.85);
+  }
+}
+
+@keyframes edShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@keyframes edDashFlow {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+
+.ed-st-pulse {
+  animation: edPulseDot 1.3s ease-in-out infinite;
+}
+
+.ed-sa-shim {
+  background: linear-gradient(90deg, currentColor 0%, rgba(249, 115, 22, 0.9) 50%, currentColor 100%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: edShimmer 2.4s linear infinite;
+}
+
+.ed-sa-flow {
+  stroke-dasharray: 6 6;
+  animation: edDashFlow 0.75s linear infinite;
+}
+
+/* Editorial Marquee Track */
+@keyframes edMarquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+.ed-mq-mask {
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
+}
+
+.ed-mq-track {
+  display: flex;
+  width: max-content;
+  animation: edMarquee 55s linear infinite;
+}
+
+.ed-mq-mask:hover .ed-mq-track {
+  animation-play-state: paused;
+}
+
+/* FAQ CSS Rotating + Accordion */
+.ed-faq-item {
+  border-top: 1px solid var(--ed-line);
+}
+
+.ed-faq-item:last-child {
+  border-bottom: 1px solid var(--ed-line);
+}
+
+.ed-faq-item summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.ed-faq-item summary::-webkit-details-marker {
+  display: none;
+}
+
+.ed-faq-plus {
+  position: relative;
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.ed-faq-plus::before,
+.ed-faq-plus::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  background-color: currentColor;
+  transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.2s ease;
+}
+
+.ed-faq-plus::before {
+  width: 14px;
+  height: 1.5px;
+  transform: translate(-50%, -50%);
+}
+
+.ed-faq-plus::after {
+  width: 1.5px;
+  height: 14px;
+  transform: translate(-50%, -50%) rotate(0deg);
+}
+
+.ed-faq-item[open] .ed-faq-plus::after {
+  transform: translate(-50%, -50%) rotate(90deg);
+  opacity: 0;
+}
+
+/* Spotlight Track Horizontal Scrollbar Hide */
+.ed-no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.ed-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ed-roll-text,
+  .ed-stage-grow,
+  .ed-st-pulse,
+  .ed-sa-shim,
+  .ed-sa-flow,
+  .ed-mq-track,
+  .search-gradient-border {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
 }

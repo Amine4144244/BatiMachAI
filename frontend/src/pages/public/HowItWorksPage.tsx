@@ -1,90 +1,39 @@
 import { ArrowRight, CheckCircle2, FileText, Search, ShieldCheck } from "lucide-react";
-import { Link } from "react-router-dom";
-import Beams from "@/components/Beams";
-import BlurText from "@/components/BlurText";
-import Magnet from "@/components/Magnet";
-import Noise from "@/components/Noise";
-import SpotlightCard from "@/components/SpotlightCard";
-import TiltedCard from "@/components/TiltedCard";
-import Topography from "@/components/Topography";
 import { PublicLayout } from "@/components/layout/PublicLayout";
-import { Badge } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
-import { ScrollProgressBar, ScrollReveal } from "@/components/ui/MotionPrimitives";
+import { EditorialPillLink, StageVideo } from "@/components/shared/EditorialPrimitives";
+import { ScrollProgressBar } from "@/components/ui/MotionPrimitives";
 
 export function HowItWorksPage() {
   return (
     <PublicLayout>
       <ScrollProgressBar />
 
-      {/* Topography Architectural Hero */}
-      <section className="relative overflow-hidden border-b border-black/[0.06] bg-white">
-        <div className="pointer-events-none absolute inset-0 opacity-65">
-          <Topography
-            color="#EB7215"
-            lineCount={26}
-            lineWidth={1}
-            speed={0.3}
-            opacity={0.3}
-            lightMode
-            mouseInteraction
-            hoverEffect="lift"
-          />
-        </div>
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-52 bg-dashed-grid-fade opacity-65" />
-
-        <div className="relative z-10 mx-auto max-w-[1220px] px-4 py-14 lg:px-6 text-center">
-          <Badge variant="orange">Transparence &amp; Méthode</Badge>
-          <h1 className="mx-auto mt-3 max-w-2xl font-heading text-[clamp(1.85rem,3.6vw,2.9rem)] font-extrabold leading-[1.08] tracking-[-0.025em] text-[#0C0600]">
-            <BlurText
-              as="span"
-              text="Comment fonctionne BatiMatch AI ?"
-              animateBy="words"
-              effect="focus"
-              delay={35}
-              blur={4}
-              trigger="load"
-              className="justify-center"
-            />
+      {/* Editorial Centered Hero */}
+      <section className="border-b border-[rgba(12,6,0,0.08)] bg-white">
+        <div className="ed-wrap py-14 sm:py-20 text-center">
+          <p className="font-mono text-[11px] uppercase tracking-[0.08em] text-[#EB7215]">
+            Transparence &amp; Méthode
+          </p>
+          <h1 className="ed-h-l mx-auto mt-3 max-w-[16ch] text-[#0C0600]">
+            Comment fonctionne BatiMatch AI.
           </h1>
-          <p className="mx-auto mt-3 max-w-xl text-sm leading-relaxed text-muted">
+          <p className="ed-lede mx-auto mt-4 max-w-[46ch] text-[#64748B]">
             De la description de votre chantier en langage naturel à la comparaison structurée des
             devis fournisseurs.
           </p>
         </div>
       </section>
 
-      {/* Split Editorial Workflow + Photo Showcase */}
-      <section className="mx-auto max-w-[1220px] px-4 py-14 lg:px-6">
-        <div className="grid gap-10 lg:grid-cols-12 items-center">
-          <div className="lg:col-span-5">
-            <TiltedCard
-              imageSrc="/images/hero-construction.jpg"
-              altText="Chantier BTP moderne au Maroc"
-              containerWidth="100%"
-              containerHeight={420}
-              imageWidth="100%"
-              imageHeight="100%"
-              radius={22}
-              rotateAmplitude={7}
-              glare={0.4}
-              glareColor="#EB7215"
-              showTooltip={false}
-              displayOverlayContent
-              overlayContent={
-                <div className="flex h-full flex-col justify-end p-5 bg-gradient-to-t from-[#0C0600]/80 via-transparent to-transparent rounded-[22px]">
-                  <span className="font-mono text-[10px] uppercase tracking-wider text-[#F2A162]">
-                    Sourcing BTP Structuré
-                  </span>
-                  <p className="mt-1 font-heading text-base font-bold text-white">
-                    Zéro prix inventé, zéro envoi automatique sans votre validation.
-                  </p>
-                </div>
-              }
-            />
+      {/* Contained Video Stage + 3 Editorial Workflow Cards */}
+      <section className="py-14 sm:py-20">
+        <div className="ed-wide">
+          <div className="ed-stage ed-stage-grow">
+            <StageVideo src="/videos/operations.mp4" poster="/images/hero-construction.jpg" />
           </div>
+        </div>
 
-          <div className="lg:col-span-7 space-y-4">
+        <div className="ed-wrap pt-14 sm:pt-20">
+          <div className="grid gap-6 md:grid-cols-3">
             {[
               {
                 num: "01",
@@ -107,99 +56,78 @@ export function HowItWorksPage() {
             ].map((item) => {
               const Icon = item.icon;
               return (
-                <SpotlightCard
-                  key={item.title}
-                  theme="light"
-                  spotlightColor="#EB7215"
-                  intensity={0.12}
-                  borderGlow={0.75}
-                  className="rounded-2xl p-5 ring-1 ring-black/[0.08]"
+                <div
+                  key={item.num}
+                  className="rounded-[24px] bg-[#F8F9FA] p-2.5 ring-1 ring-[rgba(12,6,0,0.08)]"
                 >
-                  <div className="flex items-start gap-4">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#FDF1E8] text-[#EB7215] ring-1 ring-[#F6BE93]">
-                      <Icon className="h-5 w-5" />
+                  <div className="h-full rounded-[18px] bg-white p-6 space-y-4">
+                    <div className="flex items-center justify-between">
+                      <span className="font-mono text-[11px] font-medium tracking-[0.08em] text-[#EB7215]">
+                        ÉTAPE {item.num}
+                      </span>
+                      <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[#FDF1E8] text-[#EB7215] ring-1 ring-[#F6BE93]">
+                        <Icon className="h-4 w-4" />
+                      </span>
                     </div>
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-[11px] font-semibold text-[#EB7215]">
-                          ÉTAPE {item.num}
-                        </span>
-                      </div>
-                      <h2 className="font-heading text-[17px] font-semibold text-[#0C0600]">
-                        {item.title}
-                      </h2>
-                      <p className="text-[13px] leading-relaxed text-muted">{item.body}</p>
-                    </div>
+                    <h2 className="text-[20px] font-medium tracking-[-0.02em] text-[#0C0600]">
+                      {item.title}
+                    </h2>
+                    <p className="text-[14px] leading-relaxed text-[#64748B]">{item.body}</p>
                   </div>
-                </SpotlightCard>
+                </div>
               );
             })}
           </div>
         </div>
       </section>
 
-      {/* Dark Espresso Commitments Band with Beams + Depot Image */}
-      <section
-        data-dark-section="true"
-        className="relative overflow-hidden dark-espresso-band text-white"
-      >
-        <div className="pointer-events-none absolute inset-0 opacity-40">
-          <Beams color="#EB7215" backgroundColor="#0C0600" speed={0.5} opacity={0.4} />
-        </div>
-        <Noise opacity={0.04} fps={0} contrast={0.5} blendMode="overlay" zIndex={0} />
-
-        <div className="relative z-10 mx-auto max-w-[1220px] px-4 py-16 lg:px-6">
-          <ScrollReveal>
-            <div className="grid gap-10 lg:grid-cols-12 items-center">
-              <div className="lg:col-span-7 space-y-5">
-                <h2 className="font-heading text-2xl sm:text-3xl font-extrabold tracking-[-0.02em]">
-                  Nos engagements de fiabilité
-                </h2>
-                <ul className="space-y-3 text-sm text-white/85">
-                  {[
-                    "Aucun fournisseur, tarif ou stock n'est jamais inventé par l'IA.",
-                    "Lorsqu'un prix unitaire n'est pas confirmé par le fournisseur, la mention « Prix sur demande » s'affiche clairement.",
-                    "Aucune demande commerciale (RFQ) n'est envoyée sans votre confirmation explicite.",
-                    "Chaque fournisseur vérifié a soumis ses pièces justificatives (RC / ICE) pour validation.",
-                  ].map((line) => (
-                    <li key={line} className="flex items-start gap-2.5">
-                      <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#F97316]" />
-                      <span>{line}</span>
-                    </li>
-                  ))}
-                </ul>
-                <div className="pt-3 flex flex-wrap gap-3">
-                  <Magnet padding={24} magnetStrength={5} maxOffset={3}>
-                    <Link to="/app/chat">
-                      <Button variant="primary" size="lg">
-                        Ouvrir l&apos;assistant IA
-                        <ArrowRight className="h-4 w-4" />
-                      </Button>
-                    </Link>
-                  </Magnet>
-                  <Link to="/become-a-supplier">
-                    <Button
-                      variant="outline"
-                      size="lg"
-                      className="border-white/20 bg-white/5 text-white hover:bg-white/10 hover:border-white/35"
-                    >
-                      Inscrire votre entreprise
-                    </Button>
-                  </Link>
-                </div>
-              </div>
-
-              <div className="lg:col-span-5">
-                <div className="overflow-hidden rounded-2xl ring-1 ring-white/15">
-                  <img
-                    src="/images/b2b-depot.jpg"
-                    alt="Dépôt logistique matériaux de construction"
-                    className="h-64 w-full object-cover"
-                  />
-                </div>
+      {/* Dark Espresso Commitments Band */}
+      <section data-dark-section="true" className="bg-[#0C0600] text-white py-20 sm:py-24">
+        <div className="ed-wrap">
+          <div className="grid gap-12 lg:grid-cols-12 items-center">
+            <div className="lg:col-span-7 space-y-6">
+              <p className="font-mono text-[11px] uppercase tracking-[0.08em] text-[#F2A162]">
+                Garde-fous déterministes
+              </p>
+              <h2 className="ed-h-l max-w-[14ch] text-white">Nos engagements de fiabilité.</h2>
+              <ul className="space-y-3.5 text-[15px] text-white/80">
+                {[
+                  "Aucun fournisseur, tarif ou stock n'est jamais inventé par l'IA.",
+                  "Lorsqu'un prix unitaire n'est pas confirmé par le fournisseur, la mention « Prix sur demande » s'affiche clairement.",
+                  "Aucune demande commerciale (RFQ) n'est envoyée sans votre confirmation explicite.",
+                  "Chaque fournisseur vérifié a soumis ses pièces justificatives (RC / ICE) pour validation.",
+                ].map((line) => (
+                  <li key={line} className="flex items-start gap-3">
+                    <CheckCircle2 className="mt-1 h-4 w-4 shrink-0 text-[#F97316]" />
+                    <span>{line}</span>
+                  </li>
+                ))}
+              </ul>
+              <div className="pt-3 flex flex-wrap gap-3">
+                <EditorialPillLink
+                  to="/app/chat"
+                  variant="light"
+                  label="Ouvrir l'assistant IA"
+                  trailingIcon={<ArrowRight className="h-4 w-4" />}
+                />
+                <EditorialPillLink
+                  to="/become-a-supplier"
+                  variant="outline-dark"
+                  label="Inscrire votre entreprise"
+                />
               </div>
             </div>
-          </ScrollReveal>
+
+            <div className="lg:col-span-5">
+              <div className="overflow-hidden rounded-[24px] ring-1 ring-white/15">
+                <img
+                  src="/images/b2b-depot.jpg"
+                  alt="Dépôt logistique matériaux de construction"
+                  className="h-72 w-full object-cover"
+                />
+              </div>
+            </div>
+          </div>
         </div>
       </section>
     </PublicLayout>

@@ -2,13 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 import { Layers, Search } from "lucide-react";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import BlurText from "@/components/BlurText";
-import BorderGlow from "@/components/BorderGlow";
 import CountUp from "@/components/CountUp";
-import Waves from "@/components/Waves";
 import { PublicLayout } from "@/components/layout/PublicLayout";
 import { MaterialCard } from "@/components/shared/MaterialCard";
-import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Input, Select } from "@/components/ui/Input";
 import { ScrollProgressBar, StaggerGrid, StaggerItem } from "@/components/ui/MotionPrimitives";
@@ -74,61 +70,29 @@ export function MaterialsPage() {
     <PublicLayout>
       <ScrollProgressBar />
 
-      <section className="relative overflow-hidden border-b border-black/[0.06] bg-white">
-        <div className="pointer-events-none absolute inset-0 opacity-60">
-          <Waves
-            lineColor="rgba(12, 6, 0, 0.08)"
-            accentColor="#EB7215"
-            lineStyle="solid"
-            spacing={26}
-            amplitude={12}
-            speed={0.35}
-            opacity={0.45}
-            lightMode
-            mouseInteraction
-            clickRipple={false}
-          />
-        </div>
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-44 bg-dashed-grid-fade opacity-70" />
-
-        <div className="relative z-10 mx-auto max-w-[1220px] px-4 py-12 lg:px-6 space-y-6">
+      <section className="border-b border-[rgba(12,6,0,0.08)] bg-white">
+        <div className="ed-wrap py-12 sm:py-16 space-y-7">
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
             <div>
-              <Badge variant="orange">Catalogue matériaux</Badge>
-              <h1 className="mt-2 font-heading text-[clamp(1.75rem,3.2vw,2.65rem)] font-extrabold leading-[1.08] tracking-[-0.025em] text-[#0C0600]">
-                <BlurText
-                  as="span"
-                  text="Matériaux de construction"
-                  animateBy="words"
-                  effect="focus"
-                  delay={35}
-                  blur={4}
-                  trigger="load"
-                />
-              </h1>
-              <p className="mt-1.5 text-sm text-muted">
+              <p className="font-mono text-[11px] uppercase tracking-[0.08em] text-[#EB7215]">
+                Catalogue matériaux
+              </p>
+              <h1 className="ed-h-l mt-2.5 text-[#0C0600]">Matériaux de construction.</h1>
+              <p className="mt-3 max-w-[50ch] text-[15px] text-[#64748B]">
                 Consultez les fiches techniques, quantités minimales et tarifs confirmés (ou sur
                 demande).
               </p>
             </div>
             {data && (
-              <div className="rounded-xl bg-white/95 px-4 py-2 text-xs font-semibold text-[#0C0600] ring-1 ring-black/[0.08] backdrop-blur-sm tabular-nums">
-                <CountUp to={data.total} duration={0.7} /> référence{data.total > 1 ? "s" : ""}
+              <div className="w-fit rounded-full bg-[#F8F9FA] px-4 py-2 font-mono text-[12px] text-[#0C0600] ring-1 ring-[rgba(12,6,0,0.08)] tabular-nums">
+                <CountUp to={data.total} duration={0.6} /> référence{data.total > 1 ? "s" : ""}
               </div>
             )}
           </div>
 
-          {/* Search & Location Filter Dock wrapped in BorderGlow */}
-          <BorderGlow
-            backgroundColor="#FFFFFF"
-            borderRadius={16}
-            glowColor="26 92 52"
-            colors={["#F2A162", "#EB7215", "#F97316"]}
-            glowRadius={20}
-            glowIntensity={0.45}
-            fillOpacity={0.14}
-          >
-            <div className="grid gap-3 p-3 sm:grid-cols-2 lg:grid-cols-[1fr_220px_auto] items-center">
+          {/* Flat Lined Search & Location Filter Dock */}
+          <div className="rounded-[20px] bg-[#F8F9FA] p-3 ring-1 ring-[rgba(12,6,0,0.08)]">
+            <div className="grid gap-3 rounded-[14px] bg-white p-3 ring-1 ring-[rgba(12,6,0,0.06)] sm:grid-cols-2 lg:grid-cols-[1fr_220px_auto] items-center">
               <div className="relative">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#EB7215]" />
                 <Input
@@ -157,7 +121,7 @@ export function MaterialsPage() {
                 ))}
               </Select>
 
-              <label className="flex items-center gap-2 rounded-lg border border-[#DCDCDC] bg-tint/50 px-3.5 py-2 text-[13px] text-ink cursor-pointer">
+              <label className="flex items-center gap-2 rounded-lg border border-[rgba(12,6,0,0.12)] bg-[#F8F9FA] px-3.5 py-2 text-[13px] text-[#0C0600] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={verifiedOnly}
@@ -165,22 +129,22 @@ export function MaterialsPage() {
                     setVerifiedOnly(e.target.checked);
                     setPage(1);
                   }}
-                  className="h-4 w-4 rounded border-[#DCDCDC] accent-[#F97316]"
+                  className="h-4 w-4 rounded border-[rgba(12,6,0,0.25)] accent-[#F97316]"
                 />
                 Vérifiés uniquement
               </label>
             </div>
-          </BorderGlow>
+          </div>
 
           {/* Category Pills */}
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
               onClick={() => selectCategory("")}
-              className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+              className={`rounded-full px-4 py-1.5 text-[12px] font-medium transition-colors cursor-pointer ${
                 category === ""
                   ? "bg-[#0C0600] text-white"
-                  : "bg-white/95 text-muted ring-1 ring-black/[0.08] hover:text-ink"
+                  : "bg-[#F8F9FA] text-[#64748B] ring-1 ring-[rgba(12,6,0,0.08)] hover:text-[#0C0600]"
               }`}
             >
               Toutes les catégories
@@ -190,10 +154,10 @@ export function MaterialsPage() {
                 key={cat.slug}
                 type="button"
                 onClick={() => selectCategory(cat.slug)}
-                className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                className={`inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[12px] font-medium transition-colors cursor-pointer ${
                   category === cat.slug
                     ? "bg-[#F97316] text-white"
-                    : "bg-white/95 text-muted ring-1 ring-black/[0.08] hover:text-ink"
+                    : "bg-[#F8F9FA] text-[#64748B] ring-1 ring-[rgba(12,6,0,0.08)] hover:text-[#0C0600]"
                 }`}
               >
                 <Layers className="h-3 w-3" />
@@ -204,7 +168,7 @@ export function MaterialsPage() {
         </div>
       </section>
 
-      <div className="mx-auto max-w-[1220px] px-4 py-8 lg:px-6">
+      <div className="ed-wrap py-10 sm:py-14">
         {isLoading && <CardGridSkeleton count={6} />}
         {isError && (
           <ErrorState
@@ -233,7 +197,7 @@ export function MaterialsPage() {
               ))}
             </StaggerGrid>
             {totalPages > 1 && (
-              <div className="mt-8 flex items-center justify-center gap-2">
+              <div className="mt-10 flex items-center justify-center gap-2">
                 <Button
                   variant="outline"
                   size="sm"
@@ -242,7 +206,7 @@ export function MaterialsPage() {
                 >
                   Précédent
                 </Button>
-                <span className="px-3 text-xs font-medium tabular-nums text-muted">
+                <span className="px-3 font-mono text-xs tabular-nums text-[#64748B]">
                   Page {page} / {totalPages}
                 </span>
                 <Button

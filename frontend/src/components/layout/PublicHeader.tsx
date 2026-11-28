@@ -1,59 +1,61 @@
-import {
-  ArrowRight,
-  Building2,
-  Compass,
-  Home,
-  LogOut,
-  Package,
-  Search,
-  User,
-} from "lucide-react";
-import { motion } from "motion/react";
+import { Building2, ChevronDown, LogOut, Menu, User, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
-import Magnet from "@/components/Magnet";
+import { RollText } from "@/components/shared/EditorialPrimitives";
 import { useAuth } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 
-const DESKTOP_LINKS = [
-  { to: "/", label: "Accueil", end: true },
-  { to: "/suppliers", label: "Fournisseurs" },
-  { to: "/materials", label: "Matériaux" },
-  { to: "/how-it-works", label: "Comment ça marche" },
-];
-
-function useOverDarkBand() {
-  const [isDark, setIsDark] = useState(false);
+function useHeaderAppearance(fullBleedHero: boolean) {
+  const [mode, setMode] = useState<"video" | "dark" | "light">(fullBleedHero ? "video" : "light");
 
   useEffect(() => {
-    const check = () => {
+    const update = () => {
+      const y = window.scrollY;
+      const heroEl = document.querySelector<HTMLElement>('[data-hero-video="true"]');
+      if (fullBleedHero && heroEl) {
+        const rect = heroEl.getBoundingClientRect();
+        if (rect.bottom > 84 && y >= 0) {
+          setMode("video");
+          return;
+        }
+      }
+
       const darkEls = document.querySelectorAll<HTMLElement>('[data-dark-section="true"]');
-      let hit = false;
+      let hitDark = false;
       darkEls.forEach((el) => {
         const rect = el.getBoundingClientRect();
         if (rect.top <= 72 && rect.bottom >= 24) {
-          hit = true;
+          hitDark = true;
         }
       });
-      setIsDark(hit);
-    };
-    check();
-    window.addEventListener("scroll", check, { passive: true });
-    window.addEventListener("resize", check);
-    return () => {
-      window.removeEventListener("scroll", check);
-      window.removeEventListener("resize", check);
-    };
-  }, []);
 
-  return isDark;
+      setMode(hitDark ? "dark" : "light");
+    };
+
+    update();
+    window.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("resize", update);
+    return () => {
+      window.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+    };
+  }, [fullBleedHero]);
+
+  return mode;
 }
 
-export function PublicHeader() {
+export function PublicHeader({ fullBleedHero = false }: { fullBleedHero?: boolean }) {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const overDark = useOverDarkBand();
+  const mode = useHeaderAppearance(fullBleedHero);
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  useEffect(() => {
+    setDropdownOpen(false);
+    setMobileOpen(false);
+  }, [location.pathname]);
 
   const accountPath =
     user?.role === "admin"
@@ -69,222 +71,245 @@ export function PublicHeader() {
         ? "Espace pro"
         : "Mes devis";
 
+  const isLightInk = mode === "video" || mode === "dark";
+
   return (
     <>
-      {/* Desktop Floating Centered Pill Navbar (>= 768px) */}
-      <div className="pointer-events-none fixed inset-x-0 top-0 z-40 hidden md:flex justify-center pt-4 px-4">
-        <header
-          className={cn(
-            "pointer-events-auto flex h-13 w-full max-w-[960px] items-center justify-between gap-4 rounded-full px-3 pl-4 backdrop-blur-md transition-colors duration-200 shadow-[0_4px_24px_rgba(12,6,0,0.08)] ring-1",
-            overDark
-              ? "bg-[#0C0600]/92 text-white ring-white/15"
-              : "bg-white/90 text-ink ring-black/[0.08]",
-          )}
-        >
-          <Link to="/" className="flex items-center gap-2 shrink-0 group">
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#0C0600] text-white ring-1 ring-white/15 transition-transform duration-200 group-hover:scale-105">
+      <header
+        className={cn(
+          "sticky top-0 z-50 h-[72px] w-full transition-colors duration-250",
+          mode === "video" && "bg-transparent text-white",
+          mode === "dark" &&
+            "bg-[#0C0600]/86 text-white backdrop-blur-[20px] backdrop-saturate-[180%] border-b border-white/10",
+          mode === "light" &&
+            "bg-white/82 text-[#0C0600] backdrop-blur-[20px] backdrop-saturate-[180%] border-b border-[rgba(12,6,0,0.08)]",
+        )}
+      >
+        <div className="ed-wrap flex h-full items-center gap-4">
+          {/* Left Wordmark */}
+          <Link to="/" className="inline-flex items-center gap-2.5 shrink-0">
+            <span
+              className={cn(
+                "flex h-7 w-7 items-center justify-center rounded-[7px] transition-colors",
+                isLightInk ? "bg-white/14 ring-1 ring-white/20" : "bg-[#0C0600]",
+              )}
+            >
               <Building2 className="h-4 w-4 text-[#F97316]" />
-            </div>
-            <span className="font-heading text-sm font-bold tracking-tight whitespace-nowrap">
+            </span>
+            <span className="text-[16px] font-medium tracking-[-0.025em] whitespace-nowrap">
               BatiMatch <span className="text-[#F97316]">AI</span>
             </span>
           </Link>
 
-          <nav aria-label="Navigation principale" className="flex items-center gap-0.5">
-            {DESKTOP_LINKS.map((item) => {
-              const active = item.end
-                ? location.pathname === item.to
-                : location.pathname.startsWith(item.to);
-              return (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  end={item.end}
+          <div className="flex-1" />
+
+          {/* Desktop 3-link Navigation + Single Pill CTA */}
+          <nav
+            aria-label="Navigation principale"
+            className="hidden md:flex items-center gap-7 text-[15px] font-normal"
+          >
+            {/* Dropdown: Explorer */}
+            <div
+              className="relative"
+              onMouseEnter={() => setDropdownOpen(true)}
+              onMouseLeave={() => setDropdownOpen(false)}
+            >
+              <button
+                type="button"
+                aria-expanded={dropdownOpen}
+                onClick={() => setDropdownOpen((o) => !o)}
+                className={cn(
+                  "inline-flex items-center gap-1 py-2 transition-opacity cursor-pointer",
+                  isLightInk ? "text-white/90 hover:text-white" : "text-[#0C0600]/80 hover:text-[#0C0600]",
+                )}
+              >
+                <span>Catalogue</span>
+                <ChevronDown
                   className={cn(
-                    "relative rounded-full px-3.5 py-1.5 text-[13px] font-medium whitespace-nowrap transition-colors",
-                    active
-                      ? overDark
-                        ? "text-[#F97316] font-semibold"
-                        : "text-[#A7510F] font-semibold"
-                      : overDark
-                        ? "text-white/75 hover:text-white"
-                        : "text-muted hover:text-ink",
+                    "h-3.5 w-3.5 transition-transform duration-200",
+                    dropdownOpen && "rotate-180",
                   )}
-                >
-                  {active && (
-                    <motion.span
-                      layoutId="public-nav-pill"
-                      transition={{ type: "spring", stiffness: 380, damping: 32 }}
-                      className={cn(
-                        "absolute inset-0 rounded-full",
-                        overDark ? "bg-white/12" : "bg-[#FDF1E8] ring-1 ring-[#F6BE93]/70",
-                      )}
-                    />
-                  )}
-                  <span className="relative z-10">{item.label}</span>
-                </NavLink>
-              );
-            })}
+                />
+              </button>
+
+              {dropdownOpen && (
+                <div className="absolute left-0 top-full pt-2">
+                  <div className="min-w-[224px] rounded-[14px] bg-white p-2 text-[#0C0600] shadow-[0_12px_32px_rgba(12,6,0,0.12),0_2px_6px_rgba(12,6,0,0.06),0_0_0_1px_rgba(12,6,0,0.06)]">
+                    <Link
+                      to="/suppliers"
+                      className="block rounded-[10px] px-3 py-2.5 text-[14px] hover:bg-[#F8F9FA] transition-colors"
+                    >
+                      <div className="font-medium text-[#0C0600]">Annuaire fournisseurs</div>
+                      <div className="text-[12px] text-[#64748B]">Vérifiés RC / ICE au Maroc</div>
+                    </Link>
+                    <Link
+                      to="/materials"
+                      className="block rounded-[10px] px-3 py-2.5 text-[14px] hover:bg-[#F8F9FA] transition-colors"
+                    >
+                      <div className="font-medium text-[#0C0600]">Catalogue matériaux</div>
+                      <div className="text-[12px] text-[#64748B]">Fiches techniques &amp; tarifs</div>
+                    </Link>
+                    <Link
+                      to="/app/chat"
+                      className="block rounded-[10px] px-3 py-2.5 text-[14px] hover:bg-[#FDF1E8] transition-colors"
+                    >
+                      <div className="font-medium text-[#A7510F]">Assistant IA achats</div>
+                      <div className="text-[12px] text-[#64748B]">Recherche FR &amp; darija</div>
+                    </Link>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <NavLink
+              to="/how-it-works"
+              className={({ isActive }) =>
+                cn(
+                  "py-2 transition-opacity whitespace-nowrap",
+                  isLightInk
+                    ? isActive
+                      ? "text-white font-medium"
+                      : "text-white/85 hover:text-white"
+                    : isActive
+                      ? "text-[#EB7215] font-medium"
+                      : "text-[#0C0600]/80 hover:text-[#0C0600]",
+                )
+              }
+            >
+              Comment ça marche
+            </NavLink>
+
+            <NavLink
+              to="/become-a-supplier"
+              className={({ isActive }) =>
+                cn(
+                  "py-2 transition-opacity whitespace-nowrap",
+                  isLightInk
+                    ? isActive
+                      ? "text-white font-medium"
+                      : "text-white/85 hover:text-white"
+                    : isActive
+                      ? "text-[#EB7215] font-medium"
+                      : "text-[#0C0600]/80 hover:text-[#0C0600]",
+                )
+              }
+            >
+              Devenir fournisseur
+            </NavLink>
           </nav>
 
-          <div className="flex items-center gap-2 shrink-0">
-            <Link
-              to="/materials"
-              title="Rechercher des matériaux"
-              aria-label="Rechercher des matériaux"
-              className={cn(
-                "flex h-8 w-8 items-center justify-center rounded-full transition-colors",
-                overDark
-                  ? "text-white/75 hover:bg-white/10 hover:text-white"
-                  : "text-muted hover:bg-tint hover:text-ink",
-              )}
-            >
-              <Search className="h-4 w-4" />
-            </Link>
-
-            <span
-              className={cn(
-                "rounded-full px-2 py-0.5 text-[11px] font-semibold ring-1",
-                overDark
-                  ? "ring-white/15 text-white/80"
-                  : "ring-black/[0.08] bg-tint text-muted",
-              )}
-            >
-              FR
-            </span>
-
+          {/* Right Single Compact Pill CTA */}
+          <div className="hidden md:flex items-center gap-2 shrink-0 pl-2">
             {user ? (
-              <div className="flex items-center gap-1.5">
-                <Magnet padding={28} magnetStrength={6} maxOffset={3}>
-                  <Link
-                    to={accountPath}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[#F97316] px-3.5 text-[13px] font-semibold text-white whitespace-nowrap shadow-[0_1px_2px_rgba(249,115,22,0.3)] hover:bg-[#EA6A0C] transition-colors"
-                  >
-                    <User className="h-3.5 w-3.5" />
-                    {accountLabel}
-                  </Link>
-                </Magnet>
+              <>
+                <Link
+                  to={accountPath}
+                  className={cn(
+                    "ed-roll-trigger inline-flex h-10 items-center gap-2 rounded-full px-5 text-[14px] font-medium whitespace-nowrap transition-colors",
+                    isLightInk
+                      ? "bg-white text-[#0C0600] hover:bg-[#FDF1E8]"
+                      : "bg-[#0C0600] text-white hover:bg-[#1C1008]",
+                  )}
+                >
+                  <User className="h-3.5 w-3.5 text-[#F97316]" />
+                  <RollText>{accountLabel}</RollText>
+                </Link>
                 <button
                   type="button"
                   onClick={() => void logout().then(() => navigate("/"))}
                   title="Se déconnecter"
                   aria-label="Se déconnecter"
                   className={cn(
-                    "flex h-8 w-8 items-center justify-center rounded-full transition-colors cursor-pointer",
-                    overDark
-                      ? "text-white/70 hover:bg-white/10 hover:text-white"
-                      : "text-muted hover:bg-tint hover:text-ink",
+                    "flex h-10 w-10 items-center justify-center rounded-full transition-colors cursor-pointer",
+                    isLightInk
+                      ? "text-white/80 hover:bg-white/10 hover:text-white"
+                      : "text-[#64748B] hover:bg-[#F8F9FA] hover:text-[#0C0600]",
                   )}
                 >
-                  <LogOut className="h-3.5 w-3.5" />
+                  <LogOut className="h-4 w-4" />
                 </button>
-              </div>
+              </>
             ) : (
-              <Magnet padding={28} magnetStrength={6} maxOffset={3}>
-                <Link
-                  to="/login"
-                  className="inline-flex h-8 items-center gap-1.5 rounded-full bg-[#F97316] px-4 text-[13px] font-semibold text-white whitespace-nowrap shadow-[0_1px_2px_rgba(249,115,22,0.3)] hover:bg-[#EA6A0C] transition-colors"
-                >
-                  Connexion
-                </Link>
-              </Magnet>
+              <Link
+                to="/login"
+                className={cn(
+                  "ed-roll-trigger inline-flex h-10 items-center rounded-full px-5 text-[14px] font-medium whitespace-nowrap transition-colors",
+                  isLightInk
+                    ? "bg-white text-[#0C0600] hover:bg-[#FDF1E8]"
+                    : "bg-[#0C0600] text-white hover:bg-[#F97316]",
+                )}
+              >
+                <RollText>Connexion</RollText>
+              </Link>
             )}
           </div>
-        </header>
-      </div>
 
-      {/* Mobile Minimal Top Bar (< 768px) */}
-      <header className="sticky top-0 z-40 flex h-13 items-center justify-between border-b border-black/[0.06] bg-white/92 px-4 backdrop-blur-md md:hidden">
-        <Link to="/" className="flex items-center gap-2">
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#0C0600] text-white">
-            <Building2 className="h-4 w-4 text-[#F97316]" />
-          </div>
-          <span className="font-heading text-sm font-bold tracking-tight text-ink">
-            BatiMatch <span className="text-[#F97316]">AI</span>
-          </span>
-        </Link>
-        <div className="flex items-center gap-2">
-          <span className="rounded-full bg-tint px-2 py-0.5 text-[11px] font-semibold text-muted ring-1 ring-black/[0.08]">
-            FR
-          </span>
-          {user && (
-            <button
-              type="button"
-              onClick={() => void logout().then(() => navigate("/"))}
-              className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-tint hover:text-ink"
-              aria-label="Se déconnecter"
-            >
-              <LogOut className="h-4 w-4" />
-            </button>
-          )}
+          {/* Mobile Drawer Trigger */}
+          <button
+            type="button"
+            onClick={() => setMobileOpen((v) => !v)}
+            aria-label={mobileOpen ? "Fermer le menu" : "Ouvrir le menu"}
+            aria-expanded={mobileOpen}
+            className={cn(
+              "flex md:hidden h-10 w-10 items-center justify-center rounded-full transition-colors cursor-pointer",
+              isLightInk
+                ? "bg-white/14 text-white ring-1 ring-white/20"
+                : "bg-[#F8F9FA] text-[#0C0600] ring-1 ring-[rgba(12,6,0,0.08)]",
+            )}
+          >
+            {mobileOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+          </button>
         </div>
       </header>
 
-      {/* Mobile Bottom Floating Pill Bar (< 768px) */}
-      <nav
-        aria-label="Navigation mobile"
-        className="fixed inset-x-0 bottom-3 z-40 flex justify-center px-3 md:hidden pointer-events-none"
-      >
-        <div className="pointer-events-auto flex items-center gap-1 rounded-full bg-[#0C0600]/94 px-2 py-1.5 text-white shadow-[0_8px_28px_rgba(0,0,0,0.28)] ring-1 ring-white/15 backdrop-blur-md">
-          <NavLink
-            to="/"
-            end
-            className={({ isActive }) =>
-              cn(
-                "flex min-h-[38px] items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium",
-                isActive ? "bg-white/15 text-[#F97316]" : "text-white/80",
-              )
-            }
-          >
-            <Home className="h-3.5 w-3.5" />
-            Accueil
-          </NavLink>
-          <NavLink
-            to="/suppliers"
-            className={({ isActive }) =>
-              cn(
-                "flex min-h-[38px] items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium",
-                isActive ? "bg-white/15 text-[#F97316]" : "text-white/80",
-              )
-            }
-          >
-            <Compass className="h-3.5 w-3.5" />
-            Fourn.
-          </NavLink>
-          <NavLink
-            to="/materials"
-            className={({ isActive }) =>
-              cn(
-                "flex min-h-[38px] items-center gap-1 rounded-full px-3 py-1.5 text-xs font-medium",
-                isActive ? "bg-white/15 text-[#F97316]" : "text-white/80",
-              )
-            }
-          >
-            <Package className="h-3.5 w-3.5" />
-            Prod.
-          </NavLink>
-          <Link
-            to={user ? accountPath : "/login"}
-            className="ml-0.5 inline-flex min-h-[38px] items-center rounded-full bg-[#F97316] px-3.5 py-1.5 text-xs font-semibold text-white whitespace-nowrap"
-          >
-            {user ? accountLabel : "Connexion"}
-          </Link>
-        </div>
-      </nav>
+      {/* Mobile Fullscreen Editorial Drawer */}
+      {mobileOpen && (
+        <div className="fixed inset-0 top-[72px] z-40 flex flex-col justify-between bg-white px-6 py-8 md:hidden overflow-y-auto border-t border-[rgba(12,6,0,0.08)]">
+          <nav className="flex flex-col gap-5 text-[22px] font-normal tracking-[-0.02em] text-[#0C0600]">
+            <Link to="/" className="py-1 hover:text-[#EB7215]">
+              Accueil
+            </Link>
+            <Link to="/suppliers" className="py-1 hover:text-[#EB7215]">
+              Annuaire fournisseurs
+            </Link>
+            <Link to="/materials" className="py-1 hover:text-[#EB7215]">
+              Catalogue matériaux
+            </Link>
+            <Link to="/how-it-works" className="py-1 hover:text-[#EB7215]">
+              Comment ça marche
+            </Link>
+            <Link to="/become-a-supplier" className="py-1 hover:text-[#EB7215]">
+              Devenir fournisseur
+            </Link>
+          </nav>
 
-      {/* Desktop Bottom-Right B2B Supplier Dock */}
-      {(!user || user.role === "buyer") && (
-        <Link
-          to="/become-a-supplier"
-          className="group fixed bottom-5 right-5 z-30 hidden md:inline-flex items-center gap-2 rounded-full bg-[#0C0600]/95 px-4 py-2 text-xs font-medium text-white shadow-[0_6px_22px_rgba(0,0,0,0.2)] ring-1 ring-white/15 backdrop-blur-md transition-all hover:bg-[#1C1008] hover:ring-[#F97316]/40"
-        >
-          <span className="h-1.5 w-1.5 rounded-full bg-[#F97316]" />
-          <span>Vous êtes fournisseur ?</span>
-          <span className="inline-flex items-center gap-1 font-semibold text-[#F97316]">
-            Rejoindre
-            <ArrowRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5" />
-          </span>
-        </Link>
+          <div className="space-y-3 pt-8 border-t border-[rgba(12,6,0,0.1)]">
+            {user ? (
+              <>
+                <Link
+                  to={accountPath}
+                  className="flex h-12 w-full items-center justify-center rounded-full bg-[#0C0600] text-[15px] font-medium text-white"
+                >
+                  {accountLabel}
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => void logout().then(() => navigate("/"))}
+                  className="flex h-12 w-full items-center justify-center rounded-full text-[15px] font-medium text-[#0C0600] shadow-[inset_0_0_0_1px_rgba(12,6,0,0.28)]"
+                >
+                  Se déconnecter
+                </button>
+              </>
+            ) : (
+              <Link
+                to="/login"
+                className="flex h-12 w-full items-center justify-center rounded-full bg-[#F97316] text-[15px] font-medium text-white"
+              >
+                Connexion
+              </Link>
+            )}
+          </div>
+        </div>
       )}
     </>
   );

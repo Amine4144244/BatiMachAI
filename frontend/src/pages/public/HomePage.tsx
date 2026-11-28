@@ -1,49 +1,30 @@
 import { useQuery } from "@tanstack/react-query";
 import {
+  ArrowLeft,
   ArrowRight,
-  CheckCircle2,
-  ClipboardCheck,
+  Building2,
   Filter,
   Layers,
   MapPin,
   Search,
   ShieldCheck,
   Sparkles,
-  X,
 } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
-import { useMemo, useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import Beams from "@/components/Beams";
-import BlurText from "@/components/BlurText";
-import ClickSpark from "@/components/ClickSpark";
 import CountUp from "@/components/CountUp";
-import CursorGrid from "@/components/CursorGrid";
-import GlareHover from "@/components/GlareHover";
-import LightRays from "@/components/LightRays";
-import LogoLoop, { type LogoItem } from "@/components/LogoLoop";
-import Magnet from "@/components/Magnet";
-import Noise from "@/components/Noise";
-import RotatingText from "@/components/RotatingText";
-import RubberSegment from "@/components/RubberSegment";
-import ShinyText from "@/components/ShinyText";
-import SpotlightCard from "@/components/SpotlightCard";
-import TiltedCard from "@/components/TiltedCard";
-import Topography from "@/components/Topography";
 import { AuthModal } from "@/components/auth/AuthModal";
+import { EditorialStackShowcase } from "@/components/home/EditorialStackShowcase";
 import { PublicLayout } from "@/components/layout/PublicLayout";
-import { SupplierCard } from "@/components/shared/SupplierCard";
-import { Badge } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
-import { Input, Select } from "@/components/ui/Input";
 import {
-  MOTION_EASE,
-  ScrollProgressBar,
-  ScrollReveal,
-  StaggerGrid,
-  StaggerItem,
-} from "@/components/ui/MotionPrimitives";
-import { CardGridSkeleton, Skeleton } from "@/components/ui/StateBlocks";
+  EditorialInlineLink,
+  EditorialPillLink,
+  RollText,
+  StageVideo,
+} from "@/components/shared/EditorialPrimitives";
+import { Badge } from "@/components/ui/Badge";
+import { Input, Select } from "@/components/ui/Input";
+import { ScrollProgressBar } from "@/components/ui/MotionPrimitives";
 import {
   apiFetch,
   type CategoryPublic,
@@ -58,35 +39,41 @@ const QUICK_PROMPTS = [
   "Sable lavé 0/4 et gravier à Marrakech",
 ];
 
-const HERO_TRADES = [
-  "ciment CPJ 45",
-  "fer à béton HA",
-  "granulats & sable",
-  "briques & agglos",
+const FAQ_ITEMS = [
+  {
+    q: "Comment fonctionne l'assistant IA BatiMatch en français et en darija ?",
+    a: "Vous décrivez votre besoin en langage naturel (matériaux, quantités, normes et ville de chantier). L'assistant identifie les références correspondantes dans le catalogue réel de nos partenaires et contrôle leurs zones de livraison avant de préparer votre demande.",
+  },
+  {
+    q: "Pourquoi certains matériaux affichent-ils « Prix sur demande » ?",
+    a: "BatiMatch AI n'invente jamais de prix ni de disponibilité. Lorsqu'un fournisseur n'a pas encore confirmé un tarif unitaire fixe sur sa fiche, la mention « Prix sur demande » reste affichée jusqu'à réception d'un devis formel.",
+  },
+  {
+    q: "L'assistant envoie-t-il des demandes de devis automatiquement aux fournisseurs ?",
+    a: "Non. L'assistant prépare uniquement un brouillon RFQ structuré (matériaux, quantités, ville). Aucune demande n'est transmise aux fournisseurs sans votre confirmation explicite.",
+  },
+  {
+    q: "Comment les fournisseurs sont-ils vérifiés sur la plateforme ?",
+    a: "Chaque fournisseur inscrit peut déposer ses justificatifs légaux (RC, ICE) depuis son espace professionnel. Notre équipe contrôle ces pièces avant d'attribuer le badge Vérifié.",
+  },
+  {
+    q: "Comment sont calculés les devis comparés (HT, transport, TVA, TTC) ?",
+    a: "Les montants des devis sont calculés de manière déterministe côté serveur à partir des prix unitaires confirmés par chaque fournisseur, des frais de transport éventuels et de la TVA applicable, sans estimation générée par l'IA.",
+  },
+  {
+    q: "Faut-il créer un compte pour parcourir l'annuaire et les matériaux ?",
+    a: "La consultation de l'annuaire fournisseurs, des fiches produits et des zones de livraison est entièrement libre. Un compte gratuit est demandé uniquement pour démarrer une session avec l'assistant IA et suivre vos RFQ.",
+  },
+  {
+    q: "Comment un fabricant, distributeur ou grossiste peut-il rejoindre BatiMatch AI ?",
+    a: "Cliquez sur « Devenir fournisseur » pour créer votre espace pro, renseigner vos villes de livraison, publier votre catalogue et déposer vos pièces RC / ICE pour vérification.",
+  },
 ];
 
-const B2B_TABS = [
-  {
-    id: "catalogue",
-    label: "Catalogue structuré",
-    title: "Présentez vos matériaux et tarifs confirmés (ou sur demande)",
-    description:
-      "Chaque fiche produit affiche vos unités, quantités minimales et disponibilités réelles sans surcharger vos équipes commerciales.",
-  },
-  {
-    id: "leads",
-    label: "Demandes qualifiées",
-    title: "Recevez des RFQ complets adaptés à vos zones de livraison",
-    description:
-      "Fini les appels incomplets : l'assistant collecte matériau, tonnage, spécification et ville avant de vous solliciter.",
-  },
-  {
-    id: "quotes",
-    label: "Devis déterministes",
-    title: "Répondez en quelques clics avec calcul automatique HT / TVA / TTC",
-    description:
-      "Émettez vos offres chiffrées depuis votre tableau de bord et suivez les acceptations en temps réel.",
-  },
+const SPOTLIGHT_ACCENTS = [
+  { bg: "#F97316", mark: "#F97316" },
+  { bg: "#0C0600", mark: "#EB7215" },
+  { bg: "#EB7215", mark: "#A7510F" },
 ];
 
 export function HomePage() {
@@ -97,12 +84,12 @@ export function HomePage() {
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
-  const [activeB2bTab, setActiveB2bTab] = useState("catalogue");
+  const trackRef = useRef<HTMLDivElement>(null);
 
   const navigate = useNavigate();
   const { user } = useAuth();
 
-  const { data: categories, isLoading: catsLoading } = useQuery({
+  const { data: categories } = useQuery({
     queryKey: ["public", "categories"],
     queryFn: () => apiFetch<CategoryPublic[]>("/api/public/categories"),
   });
@@ -112,30 +99,13 @@ export function HomePage() {
     queryFn: () => apiFetch<PublicMetaResponse>("/api/public/meta"),
   });
 
-  const { data: featuredSuppliers, isLoading: supLoading } = useQuery({
-    queryKey: ["public", "suppliers", "featured"],
+  const { data: verifiedSuppliers, isLoading: supLoading } = useQuery({
+    queryKey: ["public", "suppliers", "spotlight"],
     queryFn: () =>
       apiFetch<PaginatedSuppliersResponse>(
-        "/api/public/suppliers?verified_only=true&page_size=3",
+        "/api/public/suppliers?verified_only=true&page_size=6",
       ),
   });
-
-  const categoryLoopItems: LogoItem[] = useMemo(() => {
-    if (!categories || categories.length === 0) return [];
-    return categories.map((cat) => ({
-      title: cat.name_fr,
-      ariaLabel: `Explorer ${cat.name_fr}`,
-      node: (
-        <Link
-          to={`/materials?category=${cat.slug}`}
-          className="inline-flex items-center gap-2 rounded-full bg-white px-4 py-1.5 text-xs font-medium text-ink ring-1 ring-black/[0.08] shadow-2xs transition-colors hover:bg-[#FDF1E8] hover:text-[#A7510F] hover:ring-[#F6BE93]"
-        >
-          <Layers className="h-3.5 w-3.5 text-[#EB7215]" />
-          <span>{cat.name_fr}</span>
-        </Link>
-      ),
-    }));
-  }, [categories]);
 
   const launchConversation = async (text: string) => {
     setSubmitting(true);
@@ -181,737 +151,557 @@ export function HomePage() {
       ? prompt.trim().length >= 2
       : Boolean(filterQuery.trim() || filterCity);
 
-  const selectedTab = B2B_TABS.find((t) => t.id === activeB2bTab) ?? B2B_TABS[0];
+  const marqueeItems = categories && categories.length > 0 ? [...categories, ...categories] : [];
+  const spotlightSuppliers = verifiedSuppliers?.items ?? [];
+
+  const scrollSpotlight = (dir: -1 | 1) => {
+    const el = trackRef.current;
+    if (!el) return;
+    el.scrollBy({ left: dir * Math.min(el.clientWidth * 0.85, 760), behavior: "smooth" });
+  };
 
   return (
-    <PublicLayout>
+    <PublicLayout fullBleedHero>
       <ScrollProgressBar />
 
-      {/* Split Editorial Architectural Hero with CursorGrid + LightRays + TiltedCard Visual */}
-      <section className="relative overflow-hidden border-b border-black/[0.06] bg-white">
+      {/* 1. Full-Bleed Ambient Video Hero (.ed-hero-ov) + Preserved AI/Filter Bar */}
+      <section data-hero-video="true" className="ed-hero-ov flex items-center">
         <div className="pointer-events-none absolute inset-0">
-          <CursorGrid
-            cellSize={42}
-            color="#EB7215"
-            gridColor="rgba(12, 6, 0, 0.055)"
-            gridStyle="dashed"
-            maxOpacity={0.22}
-            fillOpacity={0.07}
-            gridOpacity={0.65}
-            edgeFade={0.4}
-            lightMode
-            clickPulse={false}
+          <StageVideo
+            src="/videos/hero.mp4"
+            poster="/images/hero-construction.jpg"
+            className="opacity-90"
           />
-        </div>
-        <div className="pointer-events-none absolute inset-0 opacity-60">
-          <LightRays
-            raysOrigin="top-right"
-            raysColor="#F97316"
-            raysSpeed={0.6}
-            lightSpread={0.75}
-            rayLength={1.4}
-            glow={0.45}
-            haze={0.25}
-            intensity={0.45}
-            opacity={0.26}
-            lightMode
-            followMouse
-            mouseInfluence={0.25}
-          />
+          <div className="ed-hero-veil absolute inset-0" />
         </div>
 
-        <div className="relative z-10 mx-auto max-w-[1220px] px-4 pt-10 pb-14 sm:pt-14 sm:pb-18 lg:px-6">
-          <div className="grid gap-10 lg:grid-cols-12 lg:items-center">
-            {/* Left Column: Headline + Preserved Multi-Mode Chat Search Box */}
-            <div className="lg:col-span-7 text-left">
-              <div className="mb-4 inline-flex items-center gap-2 rounded-full bg-white/95 px-3.5 py-1.5 text-xs font-medium text-ink ring-1 ring-black/[0.08] shadow-2xs backdrop-blur-sm">
-                <span className="h-1.5 w-1.5 rounded-full bg-[#F97316]" />
-                <span>Approvisionnement BTP au Maroc</span>
-                <span className="text-black/20">|</span>
-                <RotatingText
-                  texts={HERO_TRADES}
-                  effect="slide"
-                  rotationInterval={2600}
-                  mainClassName="font-semibold text-[#EB7215]"
-                />
-              </div>
-
-              <h1 className="max-w-2xl font-heading text-[clamp(30px,4.4vw,54px)] font-extrabold leading-[1.08] tracking-[-0.03em] text-[#0C0600]">
-                <BlurText
-                  as="span"
-                  text="Trouvez les bons fournisseurs pour votre chantier."
-                  animateBy="words"
-                  effect="focus"
-                  delay={40}
-                  blur={5}
-                  trigger="load"
-                />
-              </h1>
-
-              <motion.p
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.45, delay: 0.12, ease: MOTION_EASE }}
-                className="mt-4 max-w-[58ch] text-[15px] sm:text-base leading-relaxed text-muted"
-              >
-                Décrivez vos besoins en français ou en darija. BatiMatch AI identifie les
-                fournisseurs vérifiés, vérifie leurs zones de livraison et structure vos demandes de
-                devis.
-              </motion.p>
-
-              {/* Preserved Home Page Multi-Mode AI + Filter Search Bar */}
-              <form onSubmit={(e) => void handleSubmit(e)} className="mt-7 max-w-2xl text-left">
-                <div className="search-gradient-border rounded-xl p-[1.5px] shadow-[0_10px_34px_rgba(235,114,21,0.1)]">
-                  <div className="rounded-[10.5px] bg-white p-3 sm:p-4">
-                    {searchMode === "ai" ? (
-                      <textarea
-                        rows={3}
-                        value={prompt}
-                        onChange={(e) => setPrompt(e.target.value)}
-                        placeholder="Je construis une maison à Rabat et je cherche 500 sacs de ciment CPJ 45 et du fer à béton avec livraison..."
-                        aria-label="Décrivez votre besoin en matériaux"
-                        className="w-full resize-none border-0 bg-transparent text-base sm:text-[15px] text-[#0C0600] placeholder:text-muted/70 focus:outline-none"
-                      />
-                    ) : (
-                      <div className="grid gap-3 sm:grid-cols-[1fr_210px] py-1">
-                        <div className="relative">
-                          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#EB7215]" />
-                          <Input
-                            value={filterQuery}
-                            onChange={(e) => setFilterQuery(e.target.value)}
-                            placeholder="Matériau ou nom de fournisseur..."
-                            className="pl-9"
-                          />
-                        </div>
-                        <div className="relative">
-                          <MapPin className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#EB7215]" />
-                          <Select
-                            value={filterCity}
-                            onChange={(e) => setFilterCity(e.target.value)}
-                            className="pl-9"
-                          >
-                            <option value="">Toutes les villes</option>
-                            {(meta?.cities ?? []).map((c) => (
-                              <option key={c} value={c}>
-                                {c}
-                              </option>
-                            ))}
-                          </Select>
-                        </div>
-                      </div>
-                    )}
-
-                    {submitError && (
-                      <p className="mt-1.5 text-xs font-medium text-error">{submitError}</p>
-                    )}
-
-                    {/* Bottom Toolbar inside search bar */}
-                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-black/[0.06] pt-3">
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSearchMode("ai");
-                            setSubmitError(null);
-                          }}
-                          className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition-colors cursor-pointer ${
-                            searchMode === "ai"
-                              ? "bg-[#FDF1E8] text-[#A7510F] ring-1 ring-[#F6BE93]"
-                              : "text-muted hover:bg-tint hover:text-ink"
-                          }`}
-                        >
-                          <Sparkles className="h-3.5 w-3.5 text-[#EB7215]" />
-                          Assistant IA
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSearchMode("filters");
-                            setSubmitError(null);
-                          }}
-                          className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition-colors cursor-pointer ${
-                            searchMode === "filters"
-                              ? "bg-[#FDF1E8] text-[#A7510F] ring-1 ring-[#F6BE93]"
-                              : "text-muted hover:bg-tint hover:text-ink"
-                          }`}
-                        >
-                          <Filter className="h-3.5 w-3.5 text-[#EB7215]" />
-                          Filtres rapides
-                        </button>
-                      </div>
-
-                      <div className="flex items-center gap-2.5">
-                        <span className="hidden sm:inline text-[11px] text-muted">
-                          {searchMode === "ai"
-                            ? "Compte gratuit requis pour l'assistant IA"
-                            : "Recherche directe dans l'annuaire"}
-                        </span>
-                        <button
-                          type="submit"
-                          disabled={submitting || !canSubmit}
-                          aria-label="Lancer la recherche"
-                          className={`inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-xs font-semibold transition-all cursor-pointer ${
-                            canSubmit
-                              ? "bg-[#F97316] text-white hover:bg-[#EA6A0C]"
-                              : "bg-tint text-muted cursor-not-allowed"
-                          }`}
-                        >
-                          <span>{submitting ? "Création..." : "Rechercher"}</span>
-                          <ArrowRight className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </form>
-
-              {searchMode === "ai" && (
-                <div className="mt-3.5 flex flex-wrap items-center gap-2">
-                  {QUICK_PROMPTS.map((q) => (
-                    <button
-                      key={q}
-                      type="button"
-                      onClick={() => setPrompt(q)}
-                      className="inline-flex items-center gap-1 rounded-full bg-white/90 px-3 py-1 text-[11px] text-muted ring-1 ring-black/[0.08] transition-colors hover:bg-[#FDF1E8] hover:text-[#A7510F] hover:ring-[#F6BE93] cursor-pointer"
-                    >
-                      Ex. « {q} »
-                    </button>
-                  ))}
-                </div>
-              )}
+        <div className="ed-wrap relative z-10 py-6 sm:py-10">
+          <div className="mx-auto max-w-[760px] text-center">
+            <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-1.5 text-[12px] font-medium text-white/90 ring-1 ring-white/20 backdrop-blur-md">
+              <span className="ed-st-pulse h-1.5 w-1.5 rounded-full bg-[#F97316]" />
+              <span>Approvisionnement BTP • Maroc</span>
             </div>
 
-            {/* Right Column: Interactive Architectural Showcase Image (TiltedCard) */}
-            <div className="lg:col-span-5">
-              <TiltedCard
-                imageSrc="/images/hero-construction.jpg"
-                altText="Chantier BTP moderne au Maroc — béton structural et acier"
-                containerWidth="100%"
-                containerHeight={420}
-                imageWidth="100%"
-                imageHeight="100%"
-                radius={22}
-                rotateAmplitude={7}
-                scaleOnHover={1.015}
-                glare={0.4}
-                glareColor="#F97316"
-                showTooltip={false}
-                displayOverlayContent
-                overlayDepth={24}
-                overlayContent={
-                  <div className="flex h-full flex-col justify-between p-4 sm:p-5 bg-gradient-to-t from-[#0C0600]/80 via-[#0C0600]/10 to-[#0C0600]/30 rounded-[22px]">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#0C0600]/75 px-3 py-1 text-[11px] font-semibold text-white ring-1 ring-white/15 backdrop-blur-md">
-                        <ShieldCheck className="h-3.5 w-3.5 text-[#F97316]" />
-                        Fournisseurs vérifiés RC / ICE
-                      </span>
-                      <span className="rounded-full bg-white/90 px-2.5 py-1 font-mono text-[10px] font-semibold text-[#0C0600]">
-                        FR • DARIJA
-                      </span>
-                    </div>
+            <h1 className="ed-h-xl mx-auto mt-4 max-w-[19ch] text-white [text-shadow:0_2px_30px_rgba(12,6,0,0.45)]">
+              Sourcer vos matériaux, sans friction.
+            </h1>
 
-                    <div className="rounded-2xl bg-[#0C0600]/82 p-4 text-white ring-1 ring-white/15 backdrop-blur-md">
-                      <div className="flex items-center justify-between gap-3">
-                        <div>
-                          <div className="font-mono text-[10px] uppercase tracking-wider text-[#F2A162]">
-                            Approvisionnement transparent
-                          </div>
-                          <div className="mt-1 font-heading text-sm font-bold leading-snug">
-                            Devis structurés HT, transport, TVA &amp; TTC
-                          </div>
-                        </div>
-                        <Link
-                          to="/suppliers"
-                          aria-label="Explorer l'annuaire"
-                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#F97316] text-white transition-transform hover:scale-105"
+            <p className="ed-lede mx-auto mt-3.5 max-w-[48ch] text-white/85">
+              Décrivez votre chantier en français ou en darija pour identifier les fournisseurs
+              vérifiés et comparer vos devis.
+            </p>
+
+            {/* Preserved Home Page Multi-Mode AI + Filter Search Bar */}
+            <form
+              onSubmit={(e) => void handleSubmit(e)}
+              className="mx-auto mt-6 max-w-[740px] text-left"
+            >
+              <div className="search-gradient-border rounded-[18px] p-[1.5px] shadow-[0_24px_60px_rgba(12,6,0,0.45)]">
+                <div className="rounded-[16.5px] bg-white p-3.5 sm:p-4">
+                  {searchMode === "ai" ? (
+                    <textarea
+                      rows={3}
+                      value={prompt}
+                      onChange={(e) => setPrompt(e.target.value)}
+                      placeholder="Je construis une maison à Rabat et je cherche 500 sacs de ciment CPJ 45 et du fer à béton avec livraison..."
+                      aria-label="Décrivez votre besoin en matériaux"
+                      className="w-full resize-none border-0 bg-transparent text-base sm:text-[15px] text-[#0C0600] placeholder:text-[#64748B]/75 focus:outline-none"
+                    />
+                  ) : (
+                    <div className="grid gap-3 sm:grid-cols-[1fr_210px] py-1">
+                      <div className="relative">
+                        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#EB7215]" />
+                        <Input
+                          value={filterQuery}
+                          onChange={(e) => setFilterQuery(e.target.value)}
+                          placeholder="Matériau ou nom de fournisseur..."
+                          className="pl-9"
+                        />
+                      </div>
+                      <div className="relative">
+                        <MapPin className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#EB7215]" />
+                        <Select
+                          value={filterCity}
+                          onChange={(e) => setFilterCity(e.target.value)}
+                          className="pl-9"
                         >
-                          <ArrowRight className="h-4 w-4" />
-                        </Link>
+                          <option value="">Toutes les villes</option>
+                          {(meta?.cities ?? []).map((c) => (
+                            <option key={c} value={c}>
+                              {c}
+                            </option>
+                          ))}
+                        </Select>
                       </div>
                     </div>
-                  </div>
-                }
-              />
-            </div>
-          </div>
-        </div>
-      </section>
+                  )}
 
-      {/* Real Category Corridor Marquee (React Bits LogoLoop) */}
-      <section className="border-b border-black/[0.06] bg-tint/70 py-4">
-        <div className="mx-auto max-w-[1220px] px-4 lg:px-6">
-          {catsLoading ? (
-            <div className="flex flex-wrap items-center justify-center gap-2">
-              {Array.from({ length: 6 }).map((_, i) => (
-                <Skeleton key={i} className="h-8 w-32 rounded-full" />
-              ))}
-            </div>
-          ) : categoryLoopItems.length > 0 ? (
-            <LogoLoop
-              logos={categoryLoopItems}
-              speed={40}
-              direction="left"
-              gap={14}
-              pauseOnHover
-              fadeOut
-              fadeOutColor="#F8F9FA"
-              fadeOutWidth={56}
-              ariaLabel="Catégories de matériaux BTP"
-            />
-          ) : null}
-        </div>
-      </section>
+                  {submitError && (
+                    <p className="mt-1.5 text-xs font-medium text-error">{submitError}</p>
+                  )}
 
-      {/* Editorial Material Showcase Bento (Image + Live Categories) */}
-      <section className="mx-auto max-w-[1220px] px-4 py-16 sm:py-20 lg:px-6">
-        <div className="grid gap-8 lg:grid-cols-12 lg:items-stretch">
-          <div className="lg:col-span-5 flex flex-col">
-            <TiltedCard
-              imageSrc="/images/mat-ciment.jpg"
-              altText="Béton architectural et ciment de construction"
-              containerWidth="100%"
-              containerHeight="100%"
-              imageWidth="100%"
-              imageHeight="100%"
-              radius={20}
-              rotateAmplitude={6}
-              glare={0.35}
-              glareColor="#EB7215"
-              showTooltip={false}
-              displayOverlayContent
-              className="min-h-[300px] flex-1"
-              overlayContent={
-                <div className="flex h-full flex-col justify-between p-5 bg-gradient-to-t from-[#0C0600]/80 via-transparent to-[#0C0600]/20 rounded-[20px]">
-                  <span className="w-fit rounded-full bg-white/92 px-3 py-1 text-[11px] font-semibold text-[#0C0600] ring-1 ring-black/[0.08]">
-                    Catalogue matériaux réel
-                  </span>
-                  <div className="text-white">
-                    <h2 className="font-heading text-2xl font-extrabold tracking-[-0.02em]">
-                      Gros œuvre, structure &amp; second œuvre
-                    </h2>
-                    <p className="mt-1.5 text-xs text-white/80">
-                      Fiches techniques, quantités minimales et tarifs confirmés ou sur demande.
-                    </p>
-                    <Link
-                      to="/materials"
-                      className="mt-4 inline-flex items-center gap-1.5 rounded-full bg-[#F97316] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#EA6A0C]"
-                    >
-                      Parcourir les matériaux
-                      <ArrowRight className="h-3.5 w-3.5" />
-                    </Link>
-                  </div>
-                </div>
-              }
-            />
-          </div>
-
-          <div className="lg:col-span-7 flex flex-col justify-between gap-4">
-            <ScrollReveal>
-              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-                <div>
-                  <h2 className="font-heading text-2xl font-bold tracking-[-0.02em] text-[#0C0600]">
-                    Explorez par corps d&apos;état
-                  </h2>
-                  <p className="mt-1 text-sm text-muted">
-                    Accédez directement aux gammes actives publiées par nos partenaires.
-                  </p>
-                </div>
-                <Link
-                  to="/materials"
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#EB7215] hover:underline whitespace-nowrap"
-                >
-                  Tout le catalogue
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </Link>
-              </div>
-            </ScrollReveal>
-
-            <div className="grid gap-4 sm:grid-cols-2 flex-1">
-              {catsLoading
-                ? Array.from({ length: 4 }).map((_, i) => (
-                    <Skeleton key={i} className="h-28 w-full rounded-2xl" />
-                  ))
-                : (categories ?? []).slice(0, 4).map((cat) => (
-                    <Link
-                      key={cat.id}
-                      to={`/materials?category=${cat.slug}`}
-                      className="group block h-full"
-                    >
-                      <SpotlightCard
-                        theme="light"
-                        spotlightColor="#EB7215"
-                        intensity={0.13}
-                        borderGlow={0.75}
-                        className="flex h-full flex-col justify-between rounded-2xl p-5 ring-1 ring-black/[0.08] transition-colors hover:ring-[#EB7215]/60"
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[rgba(12,6,0,0.08)] pt-3">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchMode("ai");
+                          setSubmitError(null);
+                        }}
+                        className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                          searchMode === "ai"
+                            ? "bg-[#FDF1E8] text-[#A7510F] ring-1 ring-[#F6BE93]"
+                            : "text-[#64748B] hover:bg-[#F8F9FA] hover:text-[#0C0600]"
+                        }`}
                       >
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#FDF1E8] text-[#EB7215] ring-1 ring-[#F6BE93]">
-                            <Layers className="h-4 w-4" />
-                          </div>
-                          <span className="font-mono text-[11px] font-semibold tabular-nums text-muted">
-                            {cat.product_count} réf.
-                          </span>
-                        </div>
-                        <div className="mt-4 flex items-center justify-between gap-2">
-                          <span className="font-heading text-[15px] font-bold text-[#0C0600] group-hover:text-[#EB7215] transition-colors">
-                            {cat.name_fr}
-                          </span>
-                          <ArrowRight className="h-4 w-4 text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-[#EB7215]" />
-                        </div>
-                      </SpotlightCard>
-                    </Link>
-                  ))}
-            </div>
-          </div>
-        </div>
-      </section>
+                        <Sparkles className="h-3.5 w-3.5 text-[#EB7215]" />
+                        Assistant IA
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchMode("filters");
+                          setSubmitError(null);
+                        }}
+                        className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                          searchMode === "filters"
+                            ? "bg-[#FDF1E8] text-[#A7510F] ring-1 ring-[#F6BE93]"
+                            : "text-[#64748B] hover:bg-[#F8F9FA] hover:text-[#0C0600]"
+                        }`}
+                      >
+                        <Filter className="h-3.5 w-3.5 text-[#EB7215]" />
+                        Filtres rapides
+                      </button>
+                    </div>
 
-      {/* Featured Verified Suppliers */}
-      <section className="border-t border-black/[0.06] bg-tint/50">
-        <div className="mx-auto max-w-[1220px] px-4 py-16 sm:py-20 lg:px-6">
-          <ScrollReveal>
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-              <div>
-                <Badge variant="orange">Réseau vérifié</Badge>
-                <h2 className="mt-2 font-heading text-2xl font-bold tracking-[-0.02em] text-[#0C0600] sm:text-3xl">
-                  Fournisseurs actifs sur la plateforme
-                </h2>
+                    <div className="flex items-center gap-2.5">
+                      <span className="hidden sm:inline text-[11px] text-[#64748B]">
+                        {searchMode === "ai"
+                          ? "Compte gratuit requis pour l'assistant IA"
+                          : "Recherche directe dans l'annuaire"}
+                      </span>
+                      <button
+                        type="submit"
+                        disabled={submitting || !canSubmit}
+                        aria-label="Lancer la recherche"
+                        className={`ed-roll-trigger inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-xs font-medium transition-colors cursor-pointer ${
+                          canSubmit
+                            ? "bg-[#F97316] text-white hover:bg-[#EA6A0C]"
+                            : "bg-[#F8F9FA] text-[#64748B] cursor-not-allowed"
+                        }`}
+                      >
+                        <RollText>{submitting ? "Création..." : "Rechercher"}</RollText>
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
               </div>
-              <Link
-                to="/suppliers"
-                className="group inline-flex items-center gap-1.5 text-xs font-semibold text-[#EB7215]"
-              >
-                Explorer tout l&apos;annuaire
-                <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
-              </Link>
-            </div>
-          </ScrollReveal>
+            </form>
 
-          <div className="mt-8">
-            {supLoading ? (
-              <CardGridSkeleton count={3} />
-            ) : (
-              <StaggerGrid className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 justify-items-center">
-                {(featuredSuppliers?.items ?? []).map((sup) => (
-                  <StaggerItem key={sup.id} className="flex w-full justify-center">
-                    <SupplierCard supplier={sup} />
-                  </StaggerItem>
+            {searchMode === "ai" && (
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                {QUICK_PROMPTS.map((q) => (
+                  <button
+                    key={q}
+                    type="button"
+                    onClick={() => setPrompt(q)}
+                    className="inline-flex items-center rounded-full bg-white/12 px-3 py-1.5 text-[11px] text-white/90 ring-1 ring-white/20 backdrop-blur-sm transition-colors hover:bg-white/20 cursor-pointer"
+                  >
+                    Ex. &laquo; {q} &raquo;
+                  </button>
                 ))}
-              </StaggerGrid>
+              </div>
             )}
           </div>
         </div>
       </section>
 
-      {/* Two-Column Architectural Process Band with Topography Contour Backdrop */}
-      <section className="relative overflow-hidden border-t border-black/[0.06] bg-white">
-        <div className="pointer-events-none absolute inset-0 opacity-45">
-          <Topography
-            color="#EB7215"
-            lineCount={22}
-            lineWidth={1}
-            speed={0.25}
-            opacity={0.28}
-            lightMode
-            mouseInteraction
-            hoverEffect="lift"
-          />
+      {/* 2. Real Category Corridor Marquee */}
+      <section className="border-b border-[rgba(12,6,0,0.08)] bg-white py-6">
+        <div className="ed-wrap">
+          {marqueeItems.length > 0 && (
+            <div className="ed-mq-mask overflow-hidden">
+              <div className="ed-mq-track items-center gap-14 sm:gap-20">
+                {marqueeItems.map((cat, idx) => (
+                  <Link
+                    key={`${cat.id}-${idx}`}
+                    to={`/materials?category=${cat.slug}`}
+                    className="inline-flex shrink-0 items-center gap-2.5 text-[14px] font-medium text-[#64748B] transition-colors hover:text-[#EB7215]"
+                  >
+                    <Layers className="h-4 w-4 text-[#EB7215]/80" />
+                    <span>{cat.name_fr}</span>
+                    <span className="font-mono text-[11px] tabular-nums text-[#64748B]/70">
+                      ({cat.product_count})
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* 3. Sticky Stacking Feature Cards (#what-stack) */}
+      <EditorialStackShowcase />
+
+      {/* 4. Operations Video Stage + 3-Column Feature Trio */}
+      <section className="pt-28 sm:pt-36">
+        <div className="ed-wrap">
+          <div className="mx-auto max-w-[680px] text-center">
+            <h2 className="ed-h-l text-[#0C0600]">
+              Un seul flux pour acheteurs et fournisseurs.
+            </h2>
+            <p className="ed-lede mx-auto mt-4 max-w-[44ch] text-[#64748B]">
+              Chaque acteur travaille sur les mêmes spécifications chantier, de la demande initiale
+              au bon de commande.
+            </p>
+          </div>
         </div>
 
-        <div className="relative z-10 mx-auto max-w-[1220px] px-4 py-16 sm:py-20 lg:px-6">
-          <div className="grid gap-10 lg:grid-cols-12 items-start">
-            <div className="lg:col-span-5 lg:sticky lg:top-24 space-y-4">
-              <h2 className="font-heading text-2xl font-bold tracking-[-0.02em] text-[#0C0600] sm:text-3xl">
-                De votre besoin chantier aux devis comparés
-              </h2>
-              <p className="text-sm leading-relaxed text-muted">
-                Un flux structuré en trois temps : extraction claire des quantités, vérification sur
-                catalogues réels et comparaison ligne par ligne sans prix inventé.
+        <div className="ed-wide mt-12 sm:mt-14">
+          <div className="ed-stage ed-stage-grow">
+            <StageVideo src="/videos/operations.mp4" poster="/images/b2b-depot.jpg" />
+          </div>
+        </div>
+
+        <div className="ed-wrap pt-12 sm:pt-16">
+          <div className="grid grid-cols-1 gap-10 md:grid-cols-3 md:gap-12">
+            <div>
+              <h3 className="text-[21px] font-medium leading-[1.2] tracking-[-0.015em] text-[#0C0600]">
+                Entreprises &amp; Maîtres d&apos;œuvre
+              </h3>
+              <p className="mt-3 text-[15px] leading-relaxed text-[#64748B]">
+                Décrivez vos besoins une seule fois et sollicitez plusieurs fournisseurs couvrant
+                votre chantier.
               </p>
-              <div className="pt-2 flex flex-wrap gap-3">
-                <ClickSpark
-                  sparkColor={["#F97316", "#F2A162", "#0C0600"]}
-                  sparkCount={8}
-                  sparkRadius={22}
-                >
-                  <Magnet padding={24} magnetStrength={5} maxOffset={3}>
-                    <Link to="/how-it-works">
-                      <Button variant="secondary" size="md">
-                        Voir la méthode
-                        <ArrowRight className="h-3.5 w-3.5" />
-                      </Button>
-                    </Link>
-                  </Magnet>
-                </ClickSpark>
+              <div className="mt-4">
+                <EditorialInlineLink to="/materials" label="Parcourir les matériaux" />
               </div>
             </div>
 
-            <div className="lg:col-span-7 space-y-4">
-              {[
-                {
-                  num: "01",
-                  tag: "FR + Darija",
-                  title: "Décrivez votre besoin chantier",
-                  desc: "Indiquez matériaux, quantités, normes (CPJ 45, HA Ø12…) et votre ville de livraison en langage naturel.",
-                },
-                {
-                  num: "02",
-                  tag: "Catalogues réels",
-                  title: "Sélectionnez vos fournisseurs vérifiés",
-                  desc: "L'assistant interroge uniquement la base réelle, contrôle les zones livrées et affiche « Prix sur demande » si un tarif n'est pas confirmé.",
-                },
-                {
-                  num: "03",
-                  tag: "Calcul HT / TVA / TTC",
-                  title: "Comparez et validez un devis déterministe",
-                  desc: "Confirmez votre demande de devis (RFQ) puis comparez prix HT, transport, TVA, total TTC et délais dans un tableau clair.",
-                },
-              ].map((step) => (
-                <SpotlightCard
-                  key={step.num}
-                  theme="light"
-                  spotlightColor="#EB7215"
-                  intensity={0.12}
-                  borderGlow={0.75}
-                  className="rounded-2xl p-6 ring-1 ring-black/[0.08]"
+            <div>
+              <h3 className="text-[21px] font-medium leading-[1.2] tracking-[-0.015em] text-[#0C0600]">
+                Fournisseurs &amp; Négociants
+              </h3>
+              <p className="mt-3 text-[15px] leading-relaxed text-[#64748B]">
+                Recevez des RFQ structurés avec tonnage et ville de livraison, et répondez en
+                quelques clics.
+              </p>
+              <div className="mt-4">
+                <EditorialInlineLink to="/become-a-supplier" label="Inscrire votre société" />
+              </div>
+            </div>
+
+            <div>
+              <h3 className="text-[21px] font-medium leading-[1.2] tracking-[-0.015em] text-[#0C0600]">
+                Vérification RC / ICE
+              </h3>
+              <p className="mt-3 text-[15px] leading-relaxed text-[#64748B]">
+                Les justificatifs commerciaux sont vérifiés manuellement avant affichage du badge
+                partenaire.
+              </p>
+              <div className="mt-4">
+                <EditorialInlineLink to="/how-it-works" label="Découvrir nos engagements" />
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 5. Dark Video Proof Band (/videos/proof.mp4) + Grounded Telemetry Grid */}
+      <section className="pt-20 sm:pt-28">
+        <div className="ed-wide">
+          <div
+            data-dark-section="true"
+            className="ed-stage relative flex flex-col justify-between p-7 sm:p-14 text-white"
+          >
+            <div className="pointer-events-none absolute inset-0 hidden sm:block">
+              <StageVideo src="/videos/proof.mp4" poster="/images/b2b-depot.jpg" />
+              <div
+                className="absolute inset-0"
+                style={{
+                  background:
+                    "linear-gradient(180deg, rgba(12,6,0,0.58) 0%, rgba(12,6,0,0.70) 55%, rgba(12,6,0,0.92) 100%)",
+                }}
+              />
+            </div>
+
+            <div className="relative z-10 flex flex-wrap items-start justify-between gap-6">
+              <div>
+                <p className="font-mono text-[11px] uppercase tracking-[0.08em] text-[#F2A162]">
+                  SOCLE DÉTERMINISTE
+                </p>
+                <h2 className="ed-h-l mt-3 max-w-[14ch] text-white">
+                  Des données réelles à chaque étape.
+                </h2>
+              </div>
+
+              <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-2 font-mono text-[12px] text-white/90 ring-1 ring-white/15 backdrop-blur-md">
+                <span className="ed-st-pulse h-2 w-2 rounded-full bg-[#F97316]" />
+                <span>ZÉRO TARIF FABRIQUÉ</span>
+              </div>
+            </div>
+
+            <div className="relative z-10 mt-12 grid grid-cols-2 gap-8 border-t border-white/18 pt-8 lg:grid-cols-4">
+              <div>
+                <div className="ed-display text-[clamp(36px,4.4vw,60px)] leading-none tracking-[-0.04em] tabular-nums text-white">
+                  <CountUp to={categories?.length || 8} duration={1.1} />
+                </div>
+                <div className="mt-2 text-[14px] text-white/70">Corps d&apos;état structurés</div>
+              </div>
+
+              <div>
+                <div className="ed-display text-[clamp(36px,4.4vw,60px)] leading-none tracking-[-0.04em] tabular-nums text-white">
+                  {verifiedSuppliers ? <CountUp to={verifiedSuppliers.total} duration={1.1} /> : "—"}
+                </div>
+                <div className="mt-2 text-[14px] text-white/70">Fournisseurs vérifiés RC/ICE</div>
+              </div>
+
+              <div>
+                <div className="ed-display text-[clamp(36px,4.4vw,60px)] leading-none tracking-[-0.04em] tabular-nums text-[#F97316]">
+                  100 %
+                </div>
+                <div className="mt-2 text-[14px] text-white/70">Devis HT / TVA / TTC calculés</div>
+              </div>
+
+              <div>
+                <div className="ed-display text-[clamp(36px,4.4vw,60px)] leading-none tracking-[-0.04em] text-white">
+                  FR + Darija
+                </div>
+                <div className="mt-2 text-[14px] text-white/70">Compréhension chantier</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 6. Spotlight Verified Suppliers Carousel (Replaces generic "Fournisseurs actifs sur la plateforme" grid) */}
+      <section className="pt-28 sm:pt-36">
+        <div className="ed-wrap">
+          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-6">
+            <div>
+              <p className="font-mono text-[12px] uppercase tracking-[0.08em] text-[#EB7215]">
+                Réseau vérifié
+              </p>
+              <h2 className="ed-h-l mt-2.5 max-w-[16ch] text-[#0C0600]">
+                Partenaires vérifiés sur le terrain.
+              </h2>
+            </div>
+
+            {spotlightSuppliers.length > 1 && (
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => scrollSpotlight(-1)}
+                  aria-label="Partenaire précédent"
+                  className="flex h-11 w-11 items-center justify-center rounded-full bg-[#F8F9FA] text-[#0C0600] ring-1 ring-[rgba(12,6,0,0.12)] transition-colors hover:bg-[#0C0600] hover:text-white cursor-pointer"
                 >
-                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-                    <div className="space-y-2">
-                      <div className="flex items-center gap-2.5">
-                        <span className="font-mono text-xs font-semibold text-[#EB7215]">
-                          ÉTAPE {step.num}
-                        </span>
-                        <span className="rounded-full bg-[#FDF1E8] px-2.5 py-0.5 text-[11px] font-semibold text-[#A7510F] ring-1 ring-[#F6BE93]">
-                          {step.tag}
-                        </span>
+                  <ArrowLeft className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => scrollSpotlight(1)}
+                  aria-label="Partenaire suivant"
+                  className="flex h-11 w-11 items-center justify-center rounded-full bg-[#F8F9FA] text-[#0C0600] ring-1 ring-[rgba(12,6,0,0.12)] transition-colors hover:bg-[#0C0600] hover:text-white cursor-pointer"
+                >
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              </div>
+            )}
+          </div>
+
+          <div
+            ref={trackRef}
+            className="ed-no-scrollbar mt-10 flex snap-x snap-mandatory gap-5 overflow-x-auto pb-2"
+          >
+            {supLoading ? (
+              <div className="min-h-[380px] w-full rounded-[24px] bg-[#F8F9FA] p-8 animate-pulse ring-1 ring-[rgba(12,6,0,0.08)]" />
+            ) : spotlightSuppliers.length === 0 ? (
+              <div className="w-full rounded-[24px] bg-[#F8F9FA] p-10 text-center ring-1 ring-[rgba(12,6,0,0.08)]">
+                <p className="text-[15px] text-[#64748B]">
+                  Consultez l&apos;annuaire complet pour découvrir les partenaires disponibles par
+                  ville.
+                </p>
+                <div className="mt-5">
+                  <EditorialPillLink to="/suppliers" variant="ink" label="Ouvrir l'annuaire" />
+                </div>
+              </div>
+            ) : (
+              spotlightSuppliers.map((sup, idx) => {
+                const palette = SPOTLIGHT_ACCENTS[idx % SPOTLIGHT_ACCENTS.length];
+                const statValue =
+                  sup.delivery_cities.length > 0
+                    ? sup.delivery_cities.length
+                    : Math.max(sup.product_previews.length, 1);
+                const statLabel =
+                  sup.delivery_cities.length > 0
+                    ? "villes desservies directement depuis le dépôt"
+                    : "références publiées sur le catalogue vérifié";
+
+                return (
+                  <article
+                    key={sup.id}
+                    className="w-[92%] sm:w-[86%] lg:w-[78%] shrink-0 snap-start rounded-[24px] bg-[#F8F9FA] p-3.5 shadow-[0_0_0_1px_rgba(12,6,0,0.08)]"
+                  >
+                    <div className="grid min-h-[420px] gap-3.5 lg:grid-cols-[1.55fr_1fr]">
+                      {/* Left editorial body */}
+                      <div className="flex flex-col justify-between rounded-[16px] bg-white p-6 sm:p-9">
+                        <div>
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <span
+                              aria-hidden="true"
+                              className="ed-display text-[72px] sm:text-[96px] font-medium leading-[0.6] select-none"
+                              style={{ color: palette.mark }}
+                            >
+                              &ldquo;
+                            </span>
+                            <div className="flex items-center gap-2">
+                              <Badge variant="verified">
+                                <ShieldCheck className="h-3 w-3" />
+                                Vérifié RC/ICE
+                              </Badge>
+                              <span className="rounded-full bg-[#F8F9FA] px-2.5 py-0.5 text-[11px] capitalize text-[#64748B] ring-1 ring-[rgba(12,6,0,0.08)]">
+                                {sup.supplier_type} • {sup.city}
+                              </span>
+                            </div>
+                          </div>
+
+                          <blockquote className="mt-5 text-[clamp(21px,2.2vw,30px)] font-normal leading-[1.26] tracking-[-0.02em] text-[#0C0600]">
+                            {sup.description ||
+                              `${sup.name} accompagne les chantiers sur ${sup.city} et ses zones desservies pour vos besoins ${sup.categories.slice(0, 2).join(", ").toLowerCase()}.`}
+                          </blockquote>
+                        </div>
+
+                        <div className="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-[rgba(12,6,0,0.08)] pt-5">
+                          <div className="flex items-center gap-3">
+                            {sup.logo_url ? (
+                              <img
+                                src={sup.logo_url}
+                                alt={sup.name}
+                                className="h-10 w-10 rounded-[10px] object-cover ring-1 ring-[rgba(12,6,0,0.08)]"
+                              />
+                            ) : (
+                              <span className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#0C0600] text-white">
+                                <Building2 className="h-4 w-4 text-[#F97316]" />
+                              </span>
+                            )}
+                            <div>
+                              <div className="text-[15px] font-medium text-[#0C0600]">{sup.name}</div>
+                              <div className="text-[12px] text-[#64748B]">
+                                {sup.region} • {sup.categories.slice(0, 2).join(" • ")}
+                              </div>
+                            </div>
+                          </div>
+
+                          <EditorialInlineLink
+                            to={`/suppliers/${sup.slug}`}
+                            label="Voir la fiche"
+                          />
+                        </div>
                       </div>
-                      <h3 className="font-heading text-lg font-bold text-[#0C0600]">
-                        {step.title}
-                      </h3>
-                      <p className="text-[13px] leading-relaxed text-muted">{step.desc}</p>
+
+                      {/* Right solid stat tile */}
+                      <div
+                        className="order-first lg:order-none flex flex-col justify-between rounded-[14px] p-6 sm:p-8 text-white"
+                        style={{ backgroundColor: palette.bg }}
+                      >
+                        <div className="flex flex-wrap gap-1.5">
+                          {sup.delivery_cities.slice(0, 4).map((c) => (
+                            <span
+                              key={c}
+                              className="rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-xs"
+                            >
+                              {c}
+                            </span>
+                          ))}
+                        </div>
+
+                        <div className="mt-8">
+                          <div className="ed-display text-[clamp(64px,7.5vw,120px)] leading-[0.9] tracking-[-0.05em] tabular-nums text-white">
+                            {statValue}
+                          </div>
+                          <p className="mt-3 max-w-[26ch] text-[14px] leading-snug text-white/85">
+                            {statLabel}
+                          </p>
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                </SpotlightCard>
+                  </article>
+                );
+              })
+            )}
+          </div>
+
+          <div className="mt-8">
+            <EditorialPillLink
+              to="/suppliers"
+              variant="outline"
+              label="Explorer tous les fournisseurs"
+              trailingIcon={<ArrowRight className="h-4 w-4" />}
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* 7. Asymmetric 5/7 FAQ Accordion */}
+      <section className="py-28 sm:py-36">
+        <div className="ed-wrap">
+          <div className="grid grid-cols-1 gap-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-16">
+            <div className="lg:sticky lg:top-28 lg:self-start">
+              <p className="font-mono text-[12px] uppercase tracking-[0.08em] text-[#EB7215]">
+                FAQ
+              </p>
+              <h2 className="ed-h-l mt-2.5 text-[#0C0600]">Questions fréquentes.</h2>
+              <p className="mt-4 max-w-[36ch] text-[15px] leading-relaxed text-[#64748B]">
+                Les règles exactes de transparence, de tarification et de vérification sur BatiMatch
+                AI.
+              </p>
+            </div>
+
+            <div>
+              {FAQ_ITEMS.map((item) => (
+                <details key={item.q} className="ed-faq-item">
+                  <summary className="flex items-center justify-between gap-6 py-6 text-[18px] sm:text-[19px] font-normal leading-[1.3] tracking-[-0.01em] text-[#0C0600]">
+                    <span>{item.q}</span>
+                    <span className="ed-faq-plus text-[#0C0600]" aria-hidden="true" />
+                  </summary>
+                  <p className="max-w-[56ch] pb-6 text-[15px] leading-relaxed text-[#64748B]">
+                    {item.a}
+                  </p>
+                </details>
               ))}
             </div>
           </div>
         </div>
       </section>
 
-      {/* Dark Espresso B2B Conversion Band with React Bits Beams + Depot Photo */}
+      {/* 8. Dark Espresso Closing Band seamlessly above Footer */}
       <section
         data-dark-section="true"
-        className="relative overflow-hidden dark-espresso-band text-white"
+        className="bg-[#0C0600] pt-24 pb-20 sm:pt-32 sm:pb-24 text-white"
       >
-        <div className="pointer-events-none absolute inset-0 opacity-45">
-          <Beams
-            color="#EB7215"
-            backgroundColor="#0C0600"
-            beamWidth={2.2}
-            speed={0.55}
-            glow={0.35}
-            opacity={0.45}
-            mouseInteraction
-          />
-        </div>
-        <Noise opacity={0.04} fps={0} contrast={0.5} blendMode="overlay" zIndex={0} />
-
-        <div className="relative z-10 mx-auto max-w-[1220px] px-4 py-20 sm:py-24 lg:px-6 space-y-14">
-          <div className="grid gap-10 lg:grid-cols-12 items-center">
-            <ScrollReveal className="lg:col-span-7">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-[11px] font-semibold text-[#F2A162] ring-1 ring-white/15 backdrop-blur-sm">
-                <ClipboardCheck className="h-3.5 w-3.5 text-[#F97316]" />
-                Espace Fournisseurs BTP
-              </span>
-              <h2 className="mt-4 font-heading text-[clamp(28px,4vw,42px)] font-extrabold leading-[1.1] tracking-[-0.02em]">
-                Développez votre activité avec{" "}
-                <ShinyText
-                  text="BatiMatch AI"
-                  color="#F97316"
-                  shineColor="#FFFFFF"
-                  speed={3.2}
-                />
-                .
-              </h2>
-              <p className="mt-3 max-w-xl text-sm leading-relaxed text-white/70">
-                Recevez des demandes de devis structurées par des acheteurs sérieux dans vos
-                villes de livraison et répondez depuis un espace dédié.
-              </p>
-
-              {/* RubberSegment B2B Product Tabs */}
-              <div className="mt-6">
-                <RubberSegment
-                  items={B2B_TABS.map((t) => ({ value: t.id, label: t.label }))}
-                  value={activeB2bTab}
-                  onChange={(val) => setActiveB2bTab(val)}
-                  trackColor="rgba(255,255,255,0.08)"
-                  thumbColor="#F97316"
-                  textColor="rgba(255,255,255,0.78)"
-                  activeTextColor="#FFFFFF"
-                  size="sm"
-                  radius={999}
-                  inset={3}
-                  equalSlots={false}
-                  className="ring-1 ring-white/12 max-w-full overflow-x-auto"
-                  aria-label="Fonctionnalités fournisseurs"
-                />
-              </div>
-
-              <div className="mt-5 rounded-2xl bg-[#0C0600]/65 p-5 ring-1 ring-white/12 backdrop-blur-sm overflow-hidden">
-                <AnimatePresence mode="wait">
-                  <motion.div
-                    key={selectedTab.id}
-                    initial={{ opacity: 0, y: 8 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -8 }}
-                    transition={{ duration: 0.2, ease: MOTION_EASE }}
-                  >
-                    <h3 className="font-heading text-base font-semibold text-white">
-                      {selectedTab.title}
-                    </h3>
-                    <p className="mt-1.5 text-[13px] leading-relaxed text-white/70">
-                      {selectedTab.description}
-                    </p>
-                  </motion.div>
-                </AnimatePresence>
-              </div>
-
-              <div className="mt-6 flex flex-wrap gap-3">
-                <Magnet padding={24} magnetStrength={5} maxOffset={3}>
-                  <Link to="/become-a-supplier">
-                    <Button variant="primary" size="lg">
-                      Devenir fournisseur
-                      <ArrowRight className="h-4 w-4" />
-                    </Button>
-                  </Link>
-                </Magnet>
-                <Link to="/login">
-                  <motion.button
-                    type="button"
-                    whileHover={{ y: -1 }}
-                    whileTap={{ scale: 0.98 }}
-                    transition={{ duration: 0.15, ease: "easeOut" }}
-                    className="inline-flex h-[41px] items-center rounded-lg bg-[#0C0600]/60 px-5 text-sm font-medium text-white/90 ring-1 ring-white/18 hover:bg-white/10 cursor-pointer backdrop-blur-sm"
-                  >
-                    Accès partenaire
-                  </motion.button>
-                </Link>
-              </div>
-
-              {/* Compact 4 KPI Row */}
-              <div className="mt-8 grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="rounded-xl bg-[#0C0600]/60 p-3.5 ring-1 ring-white/10 backdrop-blur-sm">
-                  <div className="font-heading text-xl font-extrabold tabular-nums text-[#F97316]">
-                    <CountUp to={categories?.length || 8} duration={1.3} />
-                  </div>
-                  <div className="mt-1 text-[11px] text-white/70">Corps d&apos;état</div>
-                </div>
-                <div className="rounded-xl bg-[#0C0600]/60 p-3.5 ring-1 ring-white/10 backdrop-blur-sm">
-                  <div className="font-heading text-xl font-extrabold tabular-nums text-[#F97316]">
-                    <CountUp to={100} suffix="%" duration={1.3} />
-                  </div>
-                  <div className="mt-1 text-[11px] text-white/70">Devis déterministes</div>
-                </div>
-                <div className="rounded-xl bg-[#0C0600]/60 p-3.5 ring-1 ring-white/10 backdrop-blur-sm">
-                  <div className="font-heading text-xl font-extrabold text-[#F97316]">FR + Darija</div>
-                  <div className="mt-1 text-[11px] text-white/70">Compréhension IA</div>
-                </div>
-                <div className="rounded-xl bg-[#0C0600]/60 p-3.5 ring-1 ring-white/10 backdrop-blur-sm">
-                  <div className="font-heading text-xl font-extrabold text-[#F97316]">RC / ICE</div>
-                  <div className="mt-1 text-[11px] text-white/70">Vérification admin</div>
-                </div>
-              </div>
-            </ScrollReveal>
-
-            {/* Right Column: Moody Logistics Hub Visual (TiltedCard) */}
-            <div className="lg:col-span-5">
-              <TiltedCard
-                imageSrc="/images/b2b-depot.jpg"
-                altText="Entrepôt logistique BTP acier et ciment"
-                containerWidth="100%"
-                containerHeight={420}
-                imageWidth="100%"
-                imageHeight="100%"
-                radius={22}
-                rotateAmplitude={7}
-                glare={0.45}
-                glareColor="#F97316"
-                showTooltip={false}
-                displayOverlayContent
-                overlayContent={
-                  <div className="flex h-full flex-col justify-between p-5 bg-gradient-to-t from-[#0C0600]/85 via-transparent to-[#0C0600]/25 rounded-[22px]">
-                    <span className="w-fit rounded-full bg-[#0C0600]/75 px-3 py-1 font-mono text-[10px] font-semibold uppercase tracking-wider text-[#F2A162] ring-1 ring-white/15 backdrop-blur-md">
-                      Portail Fournisseur Pro
-                    </span>
-                    <div className="rounded-2xl bg-[#0C0600]/82 p-4 ring-1 ring-white/15 backdrop-blur-md">
-                      <div className="text-xs font-semibold text-white">
-                        Zones de livraison &amp; Devis chiffrés
-                      </div>
-                      <p className="mt-1 text-[11px] leading-relaxed text-white/70">
-                        Gérez votre catalogue, déposez vos pièces RC/ICE et répondez aux RFQ de
-                        votre région en quelques clics.
-                      </p>
-                    </div>
-                  </div>
-                }
-              />
-            </div>
+        <div className="ed-wrap text-center">
+          <h2 className="ed-h-l mx-auto max-w-[16ch] text-white">
+            Passez du besoin au devis comparé.
+          </h2>
+          <p className="ed-lede mx-auto mt-5 max-w-[44ch] text-white/70">
+            Consultez les fournisseurs vérifiés ou préparez votre prochaine demande de devis dès
+            maintenant.
+          </p>
+          <div className="mt-9 flex flex-wrap items-center justify-center gap-3.5">
+            <EditorialPillLink
+              to="/suppliers"
+              variant="light"
+              label="Explorer l'annuaire"
+              trailingIcon={<ArrowRight className="h-4 w-4" />}
+            />
+            <EditorialPillLink
+              to="/become-a-supplier"
+              variant="outline-dark"
+              label="Devenir fournisseur"
+            />
           </div>
-
-          {/* 2-Column Comparison Table (max-w-4xl) with GlareHover highlight */}
-          <ScrollReveal delay={0.08}>
-            <div className="mx-auto max-w-4xl rounded-2xl bg-[#0C0600]/65 p-6 ring-1 ring-white/12 backdrop-blur-sm">
-              <div className="text-center mb-5">
-                <h3 className="font-heading text-lg font-bold text-white">
-                  BatiMatch AI vs. Prospection classique
-                </h3>
-              </div>
-              <div className="grid gap-4 md:grid-cols-2 text-[13px]">
-                <div className="rounded-xl bg-white/[0.04] p-4 ring-1 ring-white/10 space-y-2.5">
-                  <div className="text-xs font-semibold uppercase tracking-wider text-white/50">
-                    Méthode traditionnelle
-                  </div>
-                  {[
-                    "Appels répétés pour vérifier disponibilité et livraison",
-                    "Demandes incomplètes sans quantités ni normes précises",
-                    "Devis hétérogènes difficiles à comparer ligne par ligne",
-                  ].map((item) => (
-                    <div key={item} className="flex items-start gap-2 text-white/65">
-                      <X className="mt-0.5 h-3.5 w-3.5 shrink-0 text-white/40" />
-                      <span>{item}</span>
-                    </div>
-                  ))}
-                </div>
-                <GlareHover
-                  width="100%"
-                  height="100%"
-                  background="rgba(249, 115, 22, 0.12)"
-                  borderColor="rgba(249, 115, 22, 0.40)"
-                  borderRadius="12px"
-                  glareColor="#F2A162"
-                  glareOpacity={0.28}
-                  transitionDuration={700}
-                  className="block p-4"
-                >
-                  <div className="w-full space-y-2.5 text-left">
-                    <div className="text-xs font-semibold uppercase tracking-wider text-[#F2A162]">
-                      Avec BatiMatch AI
-                    </div>
-                    {[
-                      "Matching instantané selon vos zones de livraison réelles",
-                      "Fiches RFQ structurées (matériau, norme, quantité, ville)",
-                      "Tableau comparatif transparent HT, transport, TVA et délais",
-                    ].map((item) => (
-                      <div key={item} className="flex items-start gap-2 text-white">
-                        <CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#F97316]" />
-                        <span>{item}</span>
-                      </div>
-                    ))}
-                  </div>
-                </GlareHover>
-              </div>
-            </div>
-          </ScrollReveal>
         </div>
       </section>
 

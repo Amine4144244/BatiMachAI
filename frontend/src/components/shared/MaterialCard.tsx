@@ -1,10 +1,7 @@
 import { ArrowRight, Layers, MapPin, Package, ShieldCheck } from "lucide-react";
-import { motion } from "motion/react";
 import { Link } from "react-router-dom";
-import SpotlightCard from "@/components/SpotlightCard";
 import type { MaterialItemPublic } from "@/lib/api";
 import { Badge } from "@/components/ui/Badge";
-import { MOTION_EASE } from "@/components/ui/MotionPrimitives";
 
 const AVAILABILITY_LABELS: Record<
   MaterialItemPublic["availability_status"],
@@ -21,21 +18,10 @@ export function MaterialCard({ item }: { item: MaterialItemPublic }) {
   const firstSpec = Object.entries(item.specifications || {})[0];
 
   return (
-    <motion.div
-      whileHover={{ y: -3 }}
-      transition={{ duration: 0.22, ease: MOTION_EASE }}
-      className="flex w-full max-w-[420px]"
-    >
-      <SpotlightCard
-        theme="light"
-        spotlightColor="#EB7215"
-        intensity={0.12}
-        borderGlow={0.75}
-        proximity={80}
-        className="group relative flex w-full flex-col justify-between rounded-2xl p-0 ring-1 ring-black/[0.08] shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-colors hover:ring-[#EB7215]/60"
-      >
-        {item.image_url ? (
-          <div className="relative h-36 w-full overflow-hidden bg-tint border-b border-black/[0.06]">
+    <article className="group flex w-full max-w-[420px] flex-col justify-between overflow-hidden rounded-[22px] bg-[#F8F9FA] p-2.5 shadow-[0_0_0_1px_rgba(12,6,0,0.08)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_12px_32px_rgba(12,6,0,0.10),0_0_0_1px_rgba(235,114,21,0.35)]">
+      <div className="flex flex-1 flex-col justify-between overflow-hidden rounded-[16px] bg-white shadow-[0_0_0_1px_rgba(12,6,0,0.06)]">
+        {item.image_url && (
+          <div className="relative h-36 w-full overflow-hidden bg-[#F8F9FA] border-b border-[rgba(12,6,0,0.06)]">
             <img
               src={item.image_url}
               alt={item.name}
@@ -45,73 +31,65 @@ export function MaterialCard({ item }: { item: MaterialItemPublic }) {
               <Badge variant={avail.variant}>{avail.label}</Badge>
             </div>
           </div>
-        ) : (
-          <div className="pointer-events-none absolute inset-x-0 top-0 h-32 bg-dashed-grid-fade" />
         )}
 
-        <div className="relative p-4 space-y-3">
-          {/* Header row: 48x48 category tile + availability badge when no product photo */}
+        <div className="p-5 space-y-3">
           {!item.image_url && (
             <div className="flex items-start justify-between gap-3">
-              <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-white p-1.5 ring-1 ring-black/[0.06] shadow-2xs">
-                <div className="flex h-full w-full items-center justify-center rounded-lg bg-[#FDF1E8] text-[#EB7215]">
-                  <Layers className="h-4 w-4" />
-                </div>
+              <div className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-[#FDF1E8] text-[#EB7215] ring-1 ring-[#F6BE93]">
+                <Layers className="h-4 w-4" />
               </div>
               <Badge variant={avail.variant}>{avail.label}</Badge>
             </div>
           )}
 
-          {/* Supplier + Title */}
           <div>
             <Link
               to={`/suppliers/${item.supplier_slug}`}
-              className="inline-flex items-center gap-1 text-[13px] font-medium text-muted hover:text-ink"
+              className="inline-flex items-center gap-1.5 text-[12px] text-[#64748B] hover:text-[#0C0600]"
             >
               <span className="truncate">{item.supplier_name}</span>
               {item.supplier_verified && (
                 <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-success" />
               )}
             </Link>
-            <h3 className="mt-1 font-heading text-[16px] font-semibold leading-snug tracking-[-0.02em] text-ink transition-colors group-hover:text-[#EB7215]">
+            <h3 className="mt-1 text-[17px] font-medium leading-snug tracking-[-0.02em] text-[#0C0600] transition-colors group-hover:text-[#EB7215]">
               {item.name}
             </h3>
           </div>
 
-          {/* Strictly 3 scannable metadata chips */}
-          <div className="flex flex-wrap gap-1.5 pt-0.5">
-            <span className="inline-flex items-center gap-1 rounded-lg bg-tint px-2.5 py-1 text-[11px] font-medium text-ink/80 ring-1 ring-black/[0.06]">
+          <div className="flex flex-wrap gap-1.5 pt-1">
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#F8F9FA] px-2.5 py-1 text-[11px] font-medium text-[#0F172A] ring-1 ring-[rgba(12,6,0,0.08)]">
               <MapPin className="h-3 w-3 text-[#EB7215]" />
               {item.supplier_city}
             </span>
-            <span className="inline-flex items-center gap-1 rounded-lg bg-tint px-2.5 py-1 text-[11px] font-medium text-ink/80 ring-1 ring-black/[0.06] tabular-nums">
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#F8F9FA] px-2.5 py-1 text-[11px] font-medium text-[#0F172A] ring-1 ring-[rgba(12,6,0,0.08)] tabular-nums">
               <Package className="h-3 w-3 text-[#EB7215]" />
               Min. {item.min_order_qty} {item.unit}
             </span>
             {firstSpec && (
-              <span className="inline-flex items-center rounded-lg bg-[#FDF1E8] px-2.5 py-1 text-[11px] font-medium text-[#A7510F] ring-1 ring-[#F6BE93]">
+              <span className="inline-flex items-center rounded-full bg-[#FDF1E8] px-2.5 py-1 text-[11px] font-medium text-[#A7510F] ring-1 ring-[#F6BE93]">
                 {String(firstSpec[1])}
               </span>
             )}
           </div>
         </div>
+      </div>
 
-        {/* Footer */}
-        <div className="relative flex items-center justify-between gap-3 border-t border-black/[0.06] px-4 py-3 text-xs">
-          <span className="font-semibold tabular-nums text-[#0C0600]">
-            {item.price_confirmed && item.unit_price
-              ? `${item.unit_price} ${item.currency} / ${item.unit}`
-              : "Prix sur demande"}
-          </span>
-          <Link
-            to={`/suppliers/${item.supplier_slug}`}
-            className="inline-flex items-center gap-1 text-[12px] font-semibold text-ink hover:text-[#EB7215]"
-          >
-            Fournisseur
-            <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
-          </Link>
-        </div>
-      </SpotlightCard>
-    </motion.div>
+      <div className="flex items-center justify-between gap-3 px-3 pt-2.5 pb-1 text-xs">
+        <span className="font-mono text-[12px] font-medium tabular-nums text-[#0C0600]">
+          {item.price_confirmed && item.unit_price
+            ? `${item.unit_price} ${item.currency} / ${item.unit}`
+            : "Prix sur demande"}
+        </span>
+        <Link
+          to={`/suppliers/${item.supplier_slug}`}
+          className="inline-flex items-center gap-1 text-[12px] font-medium text-[#EB7215] hover:text-[#A7510F]"
+        >
+          Fournisseur
+          <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
+        </Link>
+      </div>
+    </article>
   );
 }
