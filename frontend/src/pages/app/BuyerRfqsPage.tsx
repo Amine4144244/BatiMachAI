@@ -2,13 +2,15 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, Calendar, FileText, Lock, MapPin, MessageSquare } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { apiFetch } from "@/lib/api";
-import { useAuth } from "@/lib/auth";
+import CursorGrid from "@/components/CursorGrid";
+import SpotlightCard from "@/components/SpotlightCard";
 import { PublicLayout } from "@/components/layout/PublicLayout";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
 import { CardGridSkeleton, EmptyState, ErrorState } from "@/components/ui/StateBlocks";
+import { apiFetch } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 
 export interface BuyerRFQSummary {
   id: string;
@@ -53,9 +55,21 @@ export function BuyerRfqsPage() {
 
   return (
     <PublicLayout>
-      <section className="relative border-b border-black/[0.06] bg-white">
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-44 bg-dashed-grid-fade" />
-        <div className="relative mx-auto max-w-[1163px] px-4 py-10 lg:px-6 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+      <section className="relative overflow-hidden border-b border-black/[0.06] bg-white">
+        <div className="pointer-events-none absolute inset-0">
+          <CursorGrid
+            cellSize={38}
+            color="#EB7215"
+            gridColor="rgba(12, 6, 0, 0.05)"
+            gridStyle="dashed"
+            maxOpacity={0.18}
+            fillOpacity={0.07}
+            lightMode
+            clickPulse={false}
+          />
+        </div>
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-44 bg-dashed-grid-fade opacity-70" />
+        <div className="relative z-10 mx-auto max-w-[1220px] px-4 py-10 lg:px-6 flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div>
             <Badge variant="orange">Espace Achats</Badge>
             <h1 className="mt-2 font-heading text-[clamp(1.75rem,3vw,2.4rem)] font-extrabold leading-[1.08] tracking-[-0.025em] text-[#0C0600]">
@@ -74,18 +88,17 @@ export function BuyerRfqsPage() {
         </div>
       </section>
 
-      <div className="mx-auto max-w-[1163px] px-4 py-8 lg:px-6 space-y-6">
-
+      <div className="mx-auto max-w-[1220px] px-4 py-8 lg:px-6 space-y-6">
         {!authLoading && !user && (
           <Card>
             <CardContent className="p-8 text-center space-y-4">
-              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-offwhite text-navy">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-tint text-[#0C0600] ring-1 ring-black/[0.08]">
                 <Lock className="h-5 w-5" />
               </div>
-              <h2 className="font-heading text-lg font-bold text-navy">
+              <h2 className="font-heading text-lg font-bold text-[#0C0600]">
                 Connexion requise
               </h2>
-              <p className="mx-auto max-w-md text-sm text-navy/75">
+              <p className="mx-auto max-w-md text-sm text-muted">
                 Connectez-vous pour consulter vos demandes de devis et les réponses des
                 fournisseurs.
               </p>
@@ -147,24 +160,30 @@ export function BuyerRfqsPage() {
                 {data.map((rfq) => {
                   const meta = RFQ_STATUS_META[rfq.status];
                   return (
-                    <Link key={rfq.id} to={`/app/rfqs/${rfq.id}`} className="block">
-                      <Card className="transition-colors hover:ring-[#EB7215]/70">
-                        <CardContent className="p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                    <Link key={rfq.id} to={`/app/rfqs/${rfq.id}`} className="block group">
+                      <SpotlightCard
+                        theme="light"
+                        spotlightColor="#EB7215"
+                        intensity={0.1}
+                        borderGlow={0.7}
+                        className="rounded-2xl p-4 sm:p-5 ring-1 ring-black/[0.08] transition-colors hover:ring-[#EB7215]/60"
+                      >
+                        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                           <div className="space-y-1.5">
                             <div className="flex flex-wrap items-center gap-2">
-                              <span className="inline-flex items-center gap-1 text-xs font-bold text-orange tabular-nums">
+                              <span className="inline-flex items-center gap-1 font-mono text-xs font-semibold text-[#EB7215] tabular-nums">
                                 <FileText className="h-3.5 w-3.5" />
                                 {rfq.reference}
                               </span>
                               <Badge variant={meta.variant}>{meta.label}</Badge>
                             </div>
-                            <h2 className="font-heading text-base font-bold text-navy">
+                            <h2 className="font-heading text-base font-bold text-[#0C0600] transition-colors group-hover:text-[#EB7215]">
                               {rfq.title}
                             </h2>
-                            <p className="text-xs text-navy/75">{rfq.items_summary}</p>
-                            <div className="flex flex-wrap items-center gap-4 pt-1 text-xs text-navy/65">
+                            <p className="text-xs text-muted">{rfq.items_summary}</p>
+                            <div className="flex flex-wrap items-center gap-4 pt-1 text-xs text-muted">
                               <span className="inline-flex items-center gap-1">
-                                <MapPin className="h-3.5 w-3.5 text-orange" />
+                                <MapPin className="h-3.5 w-3.5 text-[#EB7215]" />
                                 {rfq.delivery_city}
                               </span>
                               {rfq.deadline_date && (
@@ -178,18 +197,18 @@ export function BuyerRfqsPage() {
 
                           <div className="flex items-center gap-5 shrink-0">
                             <div className="text-right text-xs">
-                              <div className="font-bold text-navy tabular-nums">
+                              <div className="font-bold text-[#0C0600] tabular-nums">
                                 {rfq.quotes_count} / {rfq.invited_count}
                               </div>
-                              <div className="text-navy/60">devis reçus</div>
+                              <div className="text-muted">devis reçus</div>
                             </div>
                             <Button variant="outline" size="sm">
                               Comparer
-                              <ArrowRight className="h-3.5 w-3.5" />
+                              <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
                             </Button>
                           </div>
-                        </CardContent>
-                      </Card>
+                        </div>
+                      </SpotlightCard>
                     </Link>
                   );
                 })}

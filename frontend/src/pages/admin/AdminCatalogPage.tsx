@@ -1,12 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
-import { apiFetch } from "@/lib/api";
+import RubberSegment from "@/components/RubberSegment";
 import { AdminLayout } from "@/components/layout/AdminLayout";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
 import { ErrorState, Skeleton } from "@/components/ui/StateBlocks";
+import { apiFetch } from "@/lib/api";
 
 interface ProductRow {
   id: string;
@@ -86,23 +87,26 @@ export function AdminCatalogPage() {
     <AdminLayout>
       <div className="space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="font-heading text-2xl font-bold text-navy">Produits &amp; Catégories</h1>
-          <div className="flex gap-2">
-            <Button
-              size="sm"
-              variant={tab === "products" ? "secondary" : "outline"}
-              onClick={() => setTab("products")}
-            >
-              Produits ({products.length})
-            </Button>
-            <Button
-              size="sm"
-              variant={tab === "categories" ? "secondary" : "outline"}
-              onClick={() => setTab("categories")}
-            >
-              Catégories ({categories.length})
-            </Button>
-          </div>
+          <h1 className="font-heading text-2xl font-extrabold tracking-[-0.02em] text-[#0C0600]">
+            Produits &amp; Catégories
+          </h1>
+          <RubberSegment
+            items={[
+              { value: "products", label: `Produits (${products.length})` },
+              { value: "categories", label: `Catégories (${categories.length})` },
+            ]}
+            value={tab}
+            onChange={(val) => setTab(val as "products" | "categories")}
+            trackColor="#E2E8F0"
+            thumbColor="#0C0600"
+            textColor="#475569"
+            activeTextColor="#FFFFFF"
+            size="sm"
+            radius={999}
+            inset={3}
+            equalSlots={false}
+            aria-label="Onglets catalogue"
+          />
         </div>
 
         {tab === "products" && (
@@ -118,7 +122,7 @@ export function AdminCatalogPage() {
               <Card className="overflow-hidden">
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs">
-                    <thead className="border-b border-concrete bg-offwhite text-navy/75">
+                    <thead className="border-b border-black/[0.06] bg-tint text-muted">
                       <tr>
                         <th className="px-4 py-3 font-semibold">Produit</th>
                         <th className="px-4 py-3 font-semibold">Fournisseur</th>
@@ -128,12 +132,12 @@ export function AdminCatalogPage() {
                         <th className="px-4 py-3 font-semibold text-right">Modération</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-concrete">
+                    <tbody className="divide-y divide-black/[0.06]">
                       {products.map((p) => (
-                        <tr key={p.id} className="bg-white">
-                          <td className="px-4 py-3 font-semibold text-navy">{p.name}</td>
-                          <td className="px-4 py-3 text-navy/75">{p.supplier_name}</td>
-                          <td className="px-4 py-3 text-navy/75">{p.category_name}</td>
+                        <tr key={p.id} className="bg-white hover:bg-tint/50 transition-colors">
+                          <td className="px-4 py-3 font-semibold text-[#0C0600]">{p.name}</td>
+                          <td className="px-4 py-3 text-muted">{p.supplier_name}</td>
+                          <td className="px-4 py-3 text-muted">{p.category_name}</td>
                           <td className="px-4 py-3 tabular-nums">
                             {p.price_confirmed && p.unit_price
                               ? `${p.unit_price} MAD/${p.unit}`
@@ -171,15 +175,15 @@ export function AdminCatalogPage() {
         {tab === "categories" && (
           <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr] items-start">
             <Card className="overflow-hidden">
-              <div className="divide-y divide-concrete text-xs">
+              <div className="divide-y divide-black/[0.06] text-xs">
                 {categories.map((c) => (
                   <div key={c.id} className="p-4 flex items-start justify-between gap-3">
                     <div>
-                      <div className="font-semibold text-navy">
+                      <div className="font-semibold text-[#0C0600]">
                         {c.name_fr}{" "}
-                        <span className="font-normal text-navy/55">({c.slug})</span>
+                        <span className="font-mono font-normal text-muted">({c.slug})</span>
                       </div>
-                      <div className="mt-1 text-navy/65">
+                      <div className="mt-1 text-muted">
                         Synonymes : {c.synonyms.join(", ") || "—"}
                       </div>
                     </div>
@@ -193,7 +197,7 @@ export function AdminCatalogPage() {
 
             <Card>
               <CardHeader>
-                <h2 className="font-heading text-sm font-bold text-navy">
+                <h2 className="font-heading text-sm font-bold text-[#0C0600]">
                   Nouvelle catégorie
                 </h2>
               </CardHeader>

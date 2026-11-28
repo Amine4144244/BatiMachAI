@@ -1,13 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Plus, Trash2, X } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { apiFetch, type CategoryPublic } from "@/lib/api";
 import { SupplierLayout } from "@/components/layout/SupplierLayout";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
 import { Input, Select, Textarea } from "@/components/ui/Input";
 import { EmptyState, ErrorState, Skeleton } from "@/components/ui/StateBlocks";
+import { apiFetch, type CategoryPublic } from "@/lib/api";
 
 interface SupplierProduct {
   id: string;
@@ -145,8 +145,10 @@ export function SupplierProductsPage() {
       <div className="space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h1 className="font-heading text-2xl font-bold text-navy">Catalogue produits</h1>
-            <p className="mt-1 text-sm text-navy/70">
+            <h1 className="font-heading text-2xl font-extrabold tracking-[-0.02em] text-[#0C0600]">
+              Catalogue produits
+            </h1>
+            <p className="mt-1 text-sm text-muted">
               Gérez vos matériaux, spécifications, quantités minimales et tarifs.
             </p>
           </div>
@@ -188,7 +190,7 @@ export function SupplierProductsPage() {
           <Card className="overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-concrete bg-offwhite text-navy/75">
+                <thead className="border-b border-black/[0.06] bg-tint text-muted">
                   <tr>
                     <th className="px-4 py-3 font-semibold">Produit</th>
                     <th className="px-4 py-3 font-semibold">Catégorie</th>
@@ -198,15 +200,15 @@ export function SupplierProductsPage() {
                     <th className="px-4 py-3 font-semibold text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-concrete">
+                <tbody className="divide-y divide-black/[0.06]">
                   {filtered.map((p) => (
-                    <tr key={p.id} className="bg-white">
-                      <td className="px-4 py-3 font-semibold text-navy">{p.name}</td>
-                      <td className="px-4 py-3 text-navy/75">{p.category_name}</td>
-                      <td className="px-4 py-3 text-navy/75">
+                    <tr key={p.id} className="bg-white hover:bg-tint/50 transition-colors">
+                      <td className="px-4 py-3 font-semibold text-[#0C0600]">{p.name}</td>
+                      <td className="px-4 py-3 text-muted">{p.category_name}</td>
+                      <td className="px-4 py-3 text-muted">
                         {p.unit} (min. {p.min_order_qty})
                       </td>
-                      <td className="px-4 py-3 font-medium tabular-nums text-navy">
+                      <td className="px-4 py-3 font-medium tabular-nums text-[#0C0600]">
                         {p.price_confirmed && p.unit_price
                           ? `${p.unit_price} ${p.currency}`
                           : "Prix sur demande"}
@@ -241,21 +243,29 @@ export function SupplierProductsPage() {
 
       {formOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-          <div className="fixed inset-0 bg-navy/40" onClick={() => setFormOpen(false)} />
-          <Card className="relative z-10 w-full max-w-lg max-h-[90vh] overflow-y-auto">
+          <div
+            className="fixed inset-0 bg-[#0C0600]/45 backdrop-blur-xs"
+            onClick={() => setFormOpen(false)}
+          />
+          <Card className="relative z-10 w-full max-w-lg max-h-[90vh] overflow-y-auto shadow-xl">
             <CardContent className="p-6">
               <div className="flex items-center justify-between mb-4">
-                <h2 className="font-heading text-lg font-bold text-navy">
+                <h2 className="font-heading text-lg font-bold text-[#0C0600]">
                   {editingId ? "Modifier le produit" : "Nouveau produit"}
                 </h2>
-                <button type="button" onClick={() => setFormOpen(false)}>
-                  <X className="h-4 w-4 text-navy" />
+                <button
+                  type="button"
+                  onClick={() => setFormOpen(false)}
+                  aria-label="Fermer"
+                  className="rounded-lg p-1 text-muted hover:bg-tint hover:text-ink cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
                 </button>
               </div>
 
               <form onSubmit={handleSubmit} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-medium text-navy mb-1">
+                  <label className="block text-xs font-medium text-ink mb-1">
                     Nom du produit *
                   </label>
                   <Input required value={name} onChange={(e) => setName(e.target.value)} />
@@ -263,7 +273,7 @@ export function SupplierProductsPage() {
 
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div>
-                    <label className="block text-xs font-medium text-navy mb-1">
+                    <label className="block text-xs font-medium text-ink mb-1">
                       Catégorie *
                     </label>
                     <Select
@@ -278,7 +288,7 @@ export function SupplierProductsPage() {
                     </Select>
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-navy mb-1">
+                    <label className="block text-xs font-medium text-ink mb-1">
                       Disponibilité
                     </label>
                     <Select
@@ -299,11 +309,11 @@ export function SupplierProductsPage() {
 
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div>
-                    <label className="block text-xs font-medium text-navy mb-1">Unité *</label>
+                    <label className="block text-xs font-medium text-ink mb-1">Unité *</label>
                     <Input required value={unit} onChange={(e) => setUnit(e.target.value)} />
                   </div>
                   <div>
-                    <label className="block text-xs font-medium text-navy mb-1">
+                    <label className="block text-xs font-medium text-ink mb-1">
                       Quantité min. *
                     </label>
                     <Input
@@ -316,13 +326,13 @@ export function SupplierProductsPage() {
                   </div>
                 </div>
 
-                <div className="rounded-[10px] border border-concrete bg-offwhite p-3 space-y-2.5">
-                  <label className="flex items-center gap-2 text-xs font-medium text-navy cursor-pointer">
+                <div className="rounded-xl bg-tint p-3 space-y-2.5 ring-1 ring-black/[0.06]">
+                  <label className="flex items-center gap-2 text-xs font-medium text-ink cursor-pointer">
                     <input
                       type="checkbox"
                       checked={priceConfirmed}
                       onChange={(e) => setPriceConfirmed(e.target.checked)}
-                      className="h-4 w-4 accent-orange"
+                      className="h-4 w-4 accent-[#F97316]"
                     />
                     Afficher un tarif unitaire confirmé (sinon « Prix sur demande »)
                   </label>
@@ -340,7 +350,7 @@ export function SupplierProductsPage() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-navy mb-1">
+                  <label className="block text-xs font-medium text-ink mb-1">
                     Spécifications (ex: classe: CPJ 45, norme: NM 10.1.004)
                   </label>
                   <Input
@@ -351,7 +361,7 @@ export function SupplierProductsPage() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-navy mb-1">Description</label>
+                  <label className="block text-xs font-medium text-ink mb-1">Description</label>
                   <Textarea
                     rows={2}
                     value={description}

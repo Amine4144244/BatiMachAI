@@ -9,12 +9,14 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import { Link } from "react-router-dom";
-import { apiFetch } from "@/lib/api";
+import CountUp from "@/components/CountUp";
+import SpotlightCard from "@/components/SpotlightCard";
 import { SupplierLayout } from "@/components/layout/SupplierLayout";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader } from "@/components/ui/Card";
 import { CardGridSkeleton, ErrorState } from "@/components/ui/StateBlocks";
+import { apiFetch } from "@/lib/api";
 
 interface OverviewData {
   supplier_name: string;
@@ -68,7 +70,7 @@ export function SupplierDashboardPage() {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <h1 className="font-heading text-2xl font-bold text-navy">
+                  <h1 className="font-heading text-2xl font-extrabold tracking-[-0.02em] text-[#0C0600]">
                     {data.supplier_name}
                   </h1>
                   {data.verification_status === "verified" ? (
@@ -80,7 +82,7 @@ export function SupplierDashboardPage() {
                     <Badge variant="pending">Statut : {data.verification_status}</Badge>
                   )}
                 </div>
-                <p className="mt-1 text-sm text-navy/70">
+                <p className="mt-1 text-sm text-muted">
                   Suivez vos demandes entrantes, votre catalogue et vos devis soumis.
                 </p>
               </div>
@@ -91,7 +93,7 @@ export function SupplierDashboardPage() {
               </Link>
             </div>
 
-            {/* KPI Cards */}
+            {/* KPI SpotlightCards */}
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {[
                 {
@@ -117,19 +119,26 @@ export function SupplierDashboardPage() {
               ].map((kpi) => {
                 const Icon = kpi.icon;
                 return (
-                  <Card key={kpi.label}>
-                    <CardContent className="p-5 flex items-center justify-between">
+                  <SpotlightCard
+                    key={kpi.label}
+                    theme="light"
+                    spotlightColor="#EB7215"
+                    intensity={0.11}
+                    borderGlow={0.7}
+                    className="rounded-2xl p-5 ring-1 ring-black/[0.08]"
+                  >
+                    <div className="flex items-center justify-between">
                       <div>
-                        <div className="text-xs font-medium text-navy/65">{kpi.label}</div>
-                        <div className="mt-1 font-heading text-2xl font-bold tabular-nums text-navy">
-                          {kpi.value}
+                        <div className="text-xs font-medium text-muted">{kpi.label}</div>
+                        <div className="mt-1 font-heading text-2xl font-bold tabular-nums text-[#0C0600]">
+                          <CountUp to={kpi.value} duration={0.9} />
                         </div>
                       </div>
-                      <div className="flex h-10 w-10 items-center justify-center rounded-[10px] bg-offwhite text-orange">
+                      <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#FDF1E8] text-[#EB7215] ring-1 ring-[#F6BE93]">
                         <Icon className="h-5 w-5" />
                       </div>
-                    </CardContent>
-                  </Card>
+                    </div>
+                  </SpotlightCard>
                 );
               })}
             </div>
@@ -139,20 +148,23 @@ export function SupplierDashboardPage() {
               <Card>
                 <CardContent className="p-5 space-y-3">
                   <div className="flex items-center justify-between text-sm">
-                    <span className="font-semibold text-navy">Complétion du profil</span>
-                    <span className="font-bold tabular-nums text-orange">
+                    <span className="font-semibold text-[#0C0600]">Complétion du profil</span>
+                    <span className="font-bold tabular-nums text-[#EB7215]">
                       {data.profile_completion_pct}%
                     </span>
                   </div>
-                  <div className="h-2 rounded-full bg-concrete overflow-hidden">
+                  <div className="h-2 rounded-full bg-black/[0.06] overflow-hidden">
                     <div
-                      className="h-full bg-orange transition-all"
+                      className="h-full bg-[#F97316] transition-all"
                       style={{ width: `${data.profile_completion_pct}%` }}
                     />
                   </div>
-                  <div className="flex items-center justify-between text-xs text-navy/70">
+                  <div className="flex items-center justify-between text-xs text-muted">
                     <span>Ajoutez vos documents (RC/ICE) et zones de livraison.</span>
-                    <Link to="/supplier/profile" className="font-semibold text-orange hover:underline">
+                    <Link
+                      to="/supplier/profile"
+                      className="font-semibold text-[#EB7215] hover:underline"
+                    >
                       Compléter
                     </Link>
                   </div>
@@ -162,11 +174,11 @@ export function SupplierDashboardPage() {
               <Card>
                 <CardContent className="p-5 flex items-center justify-between gap-4">
                   <div className="space-y-1">
-                    <div className="flex items-center gap-2 text-sm font-semibold text-navy">
-                      <Package className="h-4 w-4 text-orange" />
+                    <div className="flex items-center gap-2 text-sm font-semibold text-[#0C0600]">
+                      <Package className="h-4 w-4 text-[#EB7215]" />
                       Catalogue actif : {data.products_count} produit(s)
                     </div>
-                    <p className="text-xs text-navy/70">
+                    <p className="text-xs text-muted">
                       {data.unconfirmed_price_products_count > 0
                         ? `${data.unconfirmed_price_products_count} produit(s) affiché(s) en « Prix sur demande ».`
                         : "Tous vos produits actifs ont un tarif catalogue confirmé."}
@@ -185,32 +197,33 @@ export function SupplierDashboardPage() {
             <div className="grid gap-5 lg:grid-cols-2">
               <Card>
                 <CardHeader className="flex flex-row items-center justify-between">
-                  <h2 className="font-heading text-base font-bold text-navy">
+                  <h2 className="font-heading text-base font-bold text-[#0C0600]">
                     Dernières demandes de devis
                   </h2>
-                  <Link to="/supplier/requests" className="text-xs font-semibold text-orange">
+                  <Link to="/supplier/requests" className="text-xs font-semibold text-[#EB7215]">
                     Tout voir
                   </Link>
                 </CardHeader>
-                <CardContent className="divide-y divide-concrete text-xs">
+                <CardContent className="divide-y divide-black/[0.06] text-xs">
                   {data.recent_requests.length === 0 ? (
-                    <p className="py-4 text-navy/65">Aucune demande reçue pour le moment.</p>
+                    <p className="py-4 text-muted">Aucune demande reçue pour le moment.</p>
                   ) : (
                     data.recent_requests.map((req) => (
                       <Link
                         key={req.invitation_id}
                         to={`/supplier/requests/${req.rfq_id}`}
-                        className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0 hover:text-orange"
+                        className="group flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
                       >
                         <div className="min-w-0">
-                          <div className="font-semibold text-navy truncate">
-                            {req.rfq_reference} — {req.rfq_title}
+                          <div className="font-semibold text-ink truncate group-hover:text-[#EB7215] transition-colors">
+                            <span className="font-mono text-[#EB7215]">{req.rfq_reference}</span> —{" "}
+                            {req.rfq_title}
                           </div>
-                          <div className="text-navy/65 truncate">
+                          <div className="text-muted truncate">
                             {req.delivery_city} • {req.items_summary}
                           </div>
                         </div>
-                        <ArrowRight className="h-4 w-4 shrink-0 text-navy/45" />
+                        <ArrowRight className="h-4 w-4 shrink-0 text-muted group-hover:text-[#EB7215] transition-transform group-hover:translate-x-0.5" />
                       </Link>
                     ))
                   )}
@@ -219,16 +232,16 @@ export function SupplierDashboardPage() {
 
               <Card>
                 <CardHeader className="flex flex-row items-center justify-between">
-                  <h2 className="font-heading text-base font-bold text-navy">
+                  <h2 className="font-heading text-base font-bold text-[#0C0600]">
                     Derniers devis soumis
                   </h2>
-                  <Link to="/supplier/quotations" className="text-xs font-semibold text-orange">
+                  <Link to="/supplier/quotations" className="text-xs font-semibold text-[#EB7215]">
                     Historique
                   </Link>
                 </CardHeader>
-                <CardContent className="divide-y divide-concrete text-xs">
+                <CardContent className="divide-y divide-black/[0.06] text-xs">
                   {data.recent_quotations.length === 0 ? (
-                    <p className="py-4 text-navy/65">Aucun devis soumis pour le moment.</p>
+                    <p className="py-4 text-muted">Aucun devis soumis pour le moment.</p>
                   ) : (
                     data.recent_quotations.map((q) => (
                       <div
@@ -236,11 +249,11 @@ export function SupplierDashboardPage() {
                         className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
                       >
                         <div>
-                          <div className="font-semibold text-navy">{q.reference}</div>
-                          <div className="text-navy/65">Pour {q.rfq_reference}</div>
+                          <div className="font-mono font-semibold text-[#0C0600]">{q.reference}</div>
+                          <div className="text-muted">Pour {q.rfq_reference}</div>
                         </div>
                         <div className="text-right">
-                          <div className="font-bold tabular-nums text-navy">
+                          <div className="font-bold tabular-nums text-[#0C0600]">
                             {q.total_ttc} {q.currency}
                           </div>
                           <Badge variant={q.status === "accepted" ? "verified" : "neutral"}>

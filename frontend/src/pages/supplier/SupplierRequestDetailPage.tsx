@@ -2,13 +2,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Calendar, CheckCircle2, MapPin } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
-import { apiFetch } from "@/lib/api";
 import { SupplierLayout } from "@/components/layout/SupplierLayout";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader } from "@/components/ui/Card";
 import { Input, Textarea } from "@/components/ui/Input";
 import { ErrorState, Skeleton } from "@/components/ui/StateBlocks";
+import { apiFetch } from "@/lib/api";
 
 interface RequestDetail {
   invitation_id: string;
@@ -136,9 +136,9 @@ export function SupplierRequestDetailPage() {
       <div className="space-y-6">
         <Link
           to="/supplier/requests"
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-navy/75 hover:text-navy"
+          className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted hover:text-ink"
         >
-          <ArrowLeft className="h-4 w-4" />
+          <ArrowLeft className="h-3.5 w-3.5" />
           Retour aux demandes reçues
         </Link>
 
@@ -155,15 +155,17 @@ export function SupplierRequestDetailPage() {
             <Card>
               <CardContent className="p-6 space-y-3">
                 <div className="flex flex-wrap items-center gap-2.5">
-                  <span className="text-xs font-bold text-orange tabular-nums">
+                  <span className="font-mono text-xs font-semibold text-[#EB7215] tabular-nums">
                     {data.rfq_reference}
                   </span>
                   <Badge variant="neutral">{data.invitation_status}</Badge>
                 </div>
-                <h1 className="font-heading text-2xl font-bold text-navy">{data.title}</h1>
-                <div className="flex flex-wrap gap-4 text-xs text-navy/75">
+                <h1 className="font-heading text-2xl font-extrabold tracking-[-0.02em] text-[#0C0600]">
+                  {data.title}
+                </h1>
+                <div className="flex flex-wrap gap-4 text-xs text-muted">
                   <span className="inline-flex items-center gap-1">
-                    <MapPin className="h-3.5 w-3.5 text-orange" />
+                    <MapPin className="h-3.5 w-3.5 text-[#EB7215]" />
                     {data.delivery_city}
                     {data.delivery_address ? ` — ${data.delivery_address}` : ""}
                   </span>
@@ -177,40 +179,41 @@ export function SupplierRequestDetailPage() {
                     </span>
                   )}
                 </div>
-                {data.notes && <p className="text-xs text-navy/80">{data.notes}</p>}
+                {data.notes && <p className="text-xs text-ink/80">{data.notes}</p>}
               </CardContent>
             </Card>
 
             {data.existing_quotation ? (
-              <Card className="border-success/40">
+              <Card className="ring-success/35">
                 <CardHeader>
                   <div className="flex items-center gap-2 text-sm font-bold text-success">
                     <CheckCircle2 className="h-4 w-4" />
-                    Devis déjà soumis : {data.existing_quotation.reference}
+                    Devis déjà soumis :{" "}
+                    <span className="font-mono">{data.existing_quotation.reference}</span>
                   </div>
                 </CardHeader>
                 <CardContent className="grid gap-3 sm:grid-cols-4 text-xs">
                   <div>
                     Sous-total HT :{" "}
-                    <strong className="tabular-nums">
+                    <strong className="tabular-nums text-[#0C0600]">
                       {data.existing_quotation.subtotal_ht} {data.existing_quotation.currency}
                     </strong>
                   </div>
                   <div>
                     Livraison :{" "}
-                    <strong className="tabular-nums">
+                    <strong className="tabular-nums text-[#0C0600]">
                       {data.existing_quotation.delivery_fee} {data.existing_quotation.currency}
                     </strong>
                   </div>
                   <div>
                     TVA ({data.existing_quotation.tax_rate}%) :{" "}
-                    <strong className="tabular-nums">
+                    <strong className="tabular-nums text-[#0C0600]">
                       {data.existing_quotation.tax_amount} {data.existing_quotation.currency}
                     </strong>
                   </div>
                   <div>
                     Total TTC :{" "}
-                    <strong className="tabular-nums text-navy">
+                    <strong className="tabular-nums text-[#0C0600]">
                       {data.existing_quotation.total_ttc} {data.existing_quotation.currency}
                     </strong>
                   </div>
@@ -218,14 +221,14 @@ export function SupplierRequestDetailPage() {
               </Card>
             ) : data.invitation_status === "declined" ? (
               <Card>
-                <CardContent className="p-6 text-sm text-navy/75">
+                <CardContent className="p-6 text-sm text-muted">
                   Vous avez décliné cette demande de devis.
                 </CardContent>
               </Card>
             ) : (
               <Card>
                 <CardHeader>
-                  <h2 className="font-heading text-lg font-bold text-navy">
+                  <h2 className="font-heading text-lg font-bold text-[#0C0600]">
                     Préparer et soumettre un devis
                   </h2>
                 </CardHeader>
@@ -237,13 +240,13 @@ export function SupplierRequestDetailPage() {
                         return (
                           <div
                             key={l.rfq_item_id}
-                            className="grid gap-3 sm:grid-cols-[1.5fr_110px_140px_130px] items-center rounded-[10px] border border-concrete bg-offwhite p-3 text-xs"
+                            className="grid gap-3 sm:grid-cols-[1.5fr_110px_140px_130px] items-center rounded-xl bg-tint p-3 text-xs ring-1 ring-black/[0.06]"
                           >
                             <div>
-                              <div className="font-semibold text-navy">{l.description}</div>
-                              <div className="text-navy/65">Unité : {l.unit}</div>
+                              <div className="font-semibold text-ink">{l.description}</div>
+                              <div className="text-muted">Unité : {l.unit}</div>
                             </div>
-                            <div className="tabular-nums font-medium text-navy">
+                            <div className="tabular-nums font-medium text-ink">
                               Qté : {l.quantity}
                             </div>
                             <div>
@@ -264,7 +267,7 @@ export function SupplierRequestDetailPage() {
                                 className="h-8 bg-white tabular-nums"
                               />
                             </div>
-                            <div className="text-right font-semibold tabular-nums text-navy">
+                            <div className="text-right font-semibold tabular-nums text-[#0C0600]">
                               {lineTotal.toFixed(2)} MAD
                             </div>
                           </div>
@@ -274,7 +277,7 @@ export function SupplierRequestDetailPage() {
 
                     <div className="grid gap-4 sm:grid-cols-4">
                       <div>
-                        <label className="block text-xs font-medium text-navy mb-1">
+                        <label className="block text-xs font-medium text-ink mb-1">
                           Frais livraison HT (MAD)
                         </label>
                         <Input
@@ -287,7 +290,7 @@ export function SupplierRequestDetailPage() {
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-medium text-navy mb-1">
+                        <label className="block text-xs font-medium text-ink mb-1">
                           TVA (%)
                         </label>
                         <Input
@@ -301,7 +304,7 @@ export function SupplierRequestDetailPage() {
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-medium text-navy mb-1">
+                        <label className="block text-xs font-medium text-ink mb-1">
                           Délai livraison (jours)
                         </label>
                         <Input
@@ -313,7 +316,7 @@ export function SupplierRequestDetailPage() {
                         />
                       </div>
                       <div>
-                        <label className="block text-xs font-medium text-navy mb-1">
+                        <label className="block text-xs font-medium text-ink mb-1">
                           Validité du devis
                         </label>
                         <Input
@@ -325,7 +328,7 @@ export function SupplierRequestDetailPage() {
                     </div>
 
                     <div>
-                      <label className="block text-xs font-medium text-navy mb-1">
+                      <label className="block text-xs font-medium text-ink mb-1">
                         Conditions / remarques
                       </label>
                       <Textarea
@@ -337,19 +340,26 @@ export function SupplierRequestDetailPage() {
                     </div>
 
                     {/* Deterministic preview summary */}
-                    <div className="rounded-[12px] border border-concrete bg-offwhite p-4 grid gap-2 sm:grid-cols-4 text-xs">
+                    <div className="rounded-xl bg-[#FDF1E8]/60 p-4 grid gap-2 sm:grid-cols-4 text-xs ring-1 ring-[#F6BE93]">
                       <div>
                         Sous-total HT :{" "}
-                        <strong className="tabular-nums">{subtotal.toFixed(2)} MAD</strong>
+                        <strong className="tabular-nums text-[#0C0600]">
+                          {subtotal.toFixed(2)} MAD
+                        </strong>
                       </div>
                       <div>
-                        Livraison : <strong className="tabular-nums">{fee.toFixed(2)} MAD</strong>
+                        Livraison :{" "}
+                        <strong className="tabular-nums text-[#0C0600]">
+                          {fee.toFixed(2)} MAD
+                        </strong>
                       </div>
                       <div>
                         TVA ({tvaRate}%) :{" "}
-                        <strong className="tabular-nums">{tvaAmount.toFixed(2)} MAD</strong>
+                        <strong className="tabular-nums text-[#0C0600]">
+                          {tvaAmount.toFixed(2)} MAD
+                        </strong>
                       </div>
-                      <div className="text-sm font-bold text-navy">
+                      <div className="text-sm font-bold text-[#0C0600]">
                         Total TTC : <span className="tabular-nums">{totalTtc.toFixed(2)} MAD</span>
                       </div>
                     </div>

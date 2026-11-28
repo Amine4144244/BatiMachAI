@@ -1,13 +1,15 @@
 import { Building2 } from "lucide-react";
 import { Link } from "react-router-dom";
+import Noise from "@/components/Noise";
 
 export function PublicFooter() {
   return (
     <footer
       data-dark-section="true"
-      className="dark-espresso-band border-t border-white/10 text-white pb-20 md:pb-0"
+      className="relative overflow-hidden dark-espresso-band border-t border-white/10 text-white pb-20 md:pb-0"
     >
-      <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:px-8">
+      <Noise opacity={0.045} fps={0} contrast={0.5} blendMode="overlay" zIndex={0} />
+      <div className="relative z-10 mx-auto max-w-6xl px-4 py-12 sm:px-6 lg:px-8">
         <div className="grid gap-8 md:grid-cols-4">
           <div className="md:col-span-2">
             <Link to="/" className="inline-flex items-center gap-2.5">
@@ -18,12 +20,12 @@ export function PublicFooter() {
                 BatiMatch <span className="text-[#F97316]">AI</span>
               </span>
             </Link>
-            <p className="mt-3 max-w-sm text-sm leading-relaxed text-white/55">
+            <p className="mt-3 max-w-sm text-sm leading-relaxed text-white/60">
               Plateforme d&apos;approvisionnement BTP assistée par IA pour identifier des
               fournisseurs vérifiés au Maroc et comparer vos devis en toute transparence.
             </p>
-            <p className="mt-2 text-xs font-medium text-[#F2A162]">
-              Build smarter. Source better.
+            <p className="mt-2.5 font-mono text-[11px] uppercase tracking-wider text-[#F2A162]">
+              Approvisionnement BTP • Maroc
             </p>
           </div>
 
@@ -82,7 +84,7 @@ export function PublicFooter() {
           </div>
         </div>
 
-        <div className="mt-10 border-t border-white/10 pt-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-white/35">
+        <div className="mt-10 border-t border-white/10 pt-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-white/45">
           <span>© 2026 BatiMatch AI — Maroc. Tous droits réservés.</span>
           <span>Langue active : Français (LTR)</span>
         </div>

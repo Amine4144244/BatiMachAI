@@ -1,13 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { apiFetch } from "@/lib/api";
-import { useAuth } from "@/lib/auth";
 import { AdminLayout } from "@/components/layout/AdminLayout";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
 import { ErrorState, Skeleton } from "@/components/ui/StateBlocks";
+import { apiFetch } from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 
 interface UserRow {
   id: string;
@@ -44,7 +44,9 @@ export function AdminUsersPage() {
     <AdminLayout>
       <div className="space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <h1 className="font-heading text-2xl font-bold text-navy">Utilisateurs</h1>
+          <h1 className="font-heading text-2xl font-extrabold tracking-[-0.02em] text-[#0C0600]">
+            Utilisateurs
+          </h1>
           <Input
             value={q}
             onChange={(e) => setQ(e.target.value)}
@@ -65,7 +67,7 @@ export function AdminUsersPage() {
           <Card className="overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-concrete bg-offwhite text-navy/75">
+                <thead className="border-b border-black/[0.06] bg-tint text-muted">
                   <tr>
                     <th className="px-4 py-3 font-semibold">Nom</th>
                     <th className="px-4 py-3 font-semibold">E-mail</th>
@@ -74,11 +76,11 @@ export function AdminUsersPage() {
                     <th className="px-4 py-3 font-semibold text-right">Action</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-concrete">
+                <tbody className="divide-y divide-black/[0.06]">
                   {data.map((u) => (
-                    <tr key={u.id} className="bg-white">
-                      <td className="px-4 py-3 font-semibold text-navy">{u.full_name}</td>
-                      <td className="px-4 py-3 text-navy/75">{u.email}</td>
+                    <tr key={u.id} className="bg-white hover:bg-tint/50 transition-colors">
+                      <td className="px-4 py-3 font-semibold text-[#0C0600]">{u.full_name}</td>
+                      <td className="px-4 py-3 text-muted">{u.email}</td>
                       <td className="px-4 py-3">
                         <Badge variant="neutral">{u.role}</Badge>
                       </td>

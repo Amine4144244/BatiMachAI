@@ -15,18 +15,24 @@ import {
 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import {
-  apiFetch,
-  type ProductSummaryPublic,
-  type SupplierDetailPublic,
-} from "@/lib/api";
-import { useAuth } from "@/lib/auth";
+import BorderGlow from "@/components/BorderGlow";
+import CountUp from "@/components/CountUp";
+import CursorGrid from "@/components/CursorGrid";
+import Magnet from "@/components/Magnet";
+import RubberSegment from "@/components/RubberSegment";
+import SpotlightCard from "@/components/SpotlightCard";
 import { PublicLayout } from "@/components/layout/PublicLayout";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
 import { EmptyState, ErrorState, Skeleton } from "@/components/ui/StateBlocks";
+import {
+  apiFetch,
+  type ProductSummaryPublic,
+  type SupplierDetailPublic,
+} from "@/lib/api";
+import { useAuth } from "@/lib/auth";
 
 type ProfileTab = "overview" | "products" | "zones";
 
@@ -89,10 +95,23 @@ export function SupplierProfilePage() {
 
   return (
     <PublicLayout>
-      {/* Dashed Grid Profile Header */}
-      <section className="relative border-b border-black/[0.06] bg-white">
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-56 bg-dashed-grid-fade" />
-        <div className="relative mx-auto max-w-[1163px] px-4 pt-6 pb-8 lg:px-6">
+      {/* Interactive CursorGrid Profile Header */}
+      <section className="relative overflow-hidden border-b border-black/[0.06] bg-white">
+        <div className="pointer-events-none absolute inset-0">
+          <CursorGrid
+            cellSize={38}
+            color="#EB7215"
+            gridColor="rgba(12, 6, 0, 0.05)"
+            gridStyle="lines"
+            maxOpacity={0.18}
+            fillOpacity={0.07}
+            lightMode
+            clickPulse={false}
+          />
+        </div>
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-56 bg-dashed-grid-fade opacity-70" />
+
+        <div className="relative z-10 mx-auto max-w-[1220px] px-4 pt-6 pb-8 lg:px-6">
           <Link
             to="/suppliers"
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted hover:text-ink"
@@ -143,10 +162,12 @@ export function SupplierProfilePage() {
               </div>
 
               <div className="mt-5 flex flex-wrap justify-center gap-2.5">
-                <Button variant="primary" size="lg" onClick={() => void handleRequestQuote()}>
-                  <MessageSquare className="h-4 w-4" />
-                  Demander un devis
-                </Button>
+                <Magnet padding={24} magnetStrength={5} maxOffset={3}>
+                  <Button variant="primary" size="lg" onClick={() => void handleRequestQuote()}>
+                    <MessageSquare className="h-4 w-4" />
+                    Demander un devis
+                  </Button>
+                </Magnet>
                 {supplier.phone && (
                   <a href={`tel:${supplier.phone}`}>
                     <Button variant="outline" size="lg">
@@ -157,47 +178,75 @@ export function SupplierProfilePage() {
                 )}
               </div>
 
-              {/* 4-column KPI strip */}
+              {/* 4-column KPI Spotlight strip */}
               <div className="mx-auto mt-8 grid max-w-4xl grid-cols-2 gap-3 sm:grid-cols-4 text-left">
-                {[
-                  {
-                    icon: Package,
-                    label: "Produits actifs",
-                    val: String(supplier.products.length),
-                  },
-                  {
-                    icon: Truck,
-                    label: "Zones livrées",
-                    val: String(supplier.delivery_zones.length),
-                  },
-                  {
-                    icon: ShieldCheck,
-                    label: "Statut",
-                    val: supplier.is_verified ? "Vérifié" : "En attente",
-                  },
-                  {
-                    icon: MapPin,
-                    label: "Profil",
-                    val: supplier.supplier_type,
-                  },
-                ].map((kpi) => {
-                  const Icon = kpi.icon;
-                  return (
-                    <div
-                      key={kpi.label}
-                      className="relative overflow-hidden rounded-2xl bg-white p-4 ring-1 ring-black/[0.08]"
-                    >
-                      <div className="flex items-center gap-2 text-[11px] font-medium text-muted">
-                        <Icon className="h-3.5 w-3.5 text-[#EB7215]" />
-                        {kpi.label}
-                      </div>
-                      <div className="mt-1 font-heading text-lg font-bold capitalize tabular-nums text-ink">
-                        {kpi.val}
-                      </div>
-                      <div className="absolute inset-x-0 bottom-0 h-[2px] bg-[#EB7215]/70" />
-                    </div>
-                  );
-                })}
+                <SpotlightCard
+                  theme="light"
+                  spotlightColor="#EB7215"
+                  intensity={0.1}
+                  borderGlow={0.6}
+                  className="relative overflow-hidden rounded-2xl p-4 ring-1 ring-black/[0.08]"
+                >
+                  <div className="flex items-center gap-2 text-[11px] font-medium text-muted">
+                    <Package className="h-3.5 w-3.5 text-[#EB7215]" />
+                    Produits actifs
+                  </div>
+                  <div className="mt-1 font-heading text-lg font-bold tabular-nums text-ink">
+                    <CountUp to={supplier.products.length} duration={0.9} />
+                  </div>
+                  <div className="absolute inset-x-0 bottom-0 h-[2px] bg-[#EB7215]/70" />
+                </SpotlightCard>
+
+                <SpotlightCard
+                  theme="light"
+                  spotlightColor="#EB7215"
+                  intensity={0.1}
+                  borderGlow={0.6}
+                  className="relative overflow-hidden rounded-2xl p-4 ring-1 ring-black/[0.08]"
+                >
+                  <div className="flex items-center gap-2 text-[11px] font-medium text-muted">
+                    <Truck className="h-3.5 w-3.5 text-[#EB7215]" />
+                    Zones livrées
+                  </div>
+                  <div className="mt-1 font-heading text-lg font-bold tabular-nums text-ink">
+                    <CountUp to={supplier.delivery_zones.length} duration={0.9} />
+                  </div>
+                  <div className="absolute inset-x-0 bottom-0 h-[2px] bg-[#EB7215]/70" />
+                </SpotlightCard>
+
+                <SpotlightCard
+                  theme="light"
+                  spotlightColor="#EB7215"
+                  intensity={0.1}
+                  borderGlow={0.6}
+                  className="relative overflow-hidden rounded-2xl p-4 ring-1 ring-black/[0.08]"
+                >
+                  <div className="flex items-center gap-2 text-[11px] font-medium text-muted">
+                    <ShieldCheck className="h-3.5 w-3.5 text-[#EB7215]" />
+                    Statut
+                  </div>
+                  <div className="mt-1 font-heading text-lg font-bold text-ink">
+                    {supplier.is_verified ? "Vérifié" : "En attente"}
+                  </div>
+                  <div className="absolute inset-x-0 bottom-0 h-[2px] bg-[#EB7215]/70" />
+                </SpotlightCard>
+
+                <SpotlightCard
+                  theme="light"
+                  spotlightColor="#EB7215"
+                  intensity={0.1}
+                  borderGlow={0.6}
+                  className="relative overflow-hidden rounded-2xl p-4 ring-1 ring-black/[0.08]"
+                >
+                  <div className="flex items-center gap-2 text-[11px] font-medium text-muted">
+                    <MapPin className="h-3.5 w-3.5 text-[#EB7215]" />
+                    Profil
+                  </div>
+                  <div className="mt-1 font-heading text-lg font-bold capitalize text-ink">
+                    {supplier.supplier_type}
+                  </div>
+                  <div className="absolute inset-x-0 bottom-0 h-[2px] bg-[#EB7215]/70" />
+                </SpotlightCard>
               </div>
             </div>
           )}
@@ -205,32 +254,29 @@ export function SupplierProfilePage() {
       </section>
 
       {supplier && (
-        <div className="mx-auto max-w-[1163px] px-4 py-8 lg:px-6">
+        <div className="mx-auto max-w-[1220px] px-4 py-8 lg:px-6">
           <div className="grid gap-8 lg:grid-cols-[1fr_340px]">
             <div className="space-y-5">
-              {/* 3-tab sub-navigation */}
-              <div className="flex gap-2 border-b border-black/[0.08]">
-                {[
-                  { id: "overview", label: "Aperçu" },
-                  { id: "products", label: `Produits (${supplier.products.length})` },
-                  {
-                    id: "zones",
-                    label: `Zones de livraison (${supplier.delivery_zones.length})`,
-                  },
-                ].map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setTab(item.id as ProfileTab)}
-                    className={`border-b-2 px-4 py-2.5 text-[13px] font-semibold transition-colors cursor-pointer ${
-                      tab === item.id
-                        ? "border-[#EB7215] text-[#0C0600]"
-                        : "border-transparent text-muted hover:text-ink"
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                ))}
+              <div>
+                <RubberSegment
+                  items={[
+                    { value: "overview", label: "Aperçu" },
+                    { value: "products", label: `Produits (${supplier.products.length})` },
+                    { value: "zones", label: `Zones (${supplier.delivery_zones.length})` },
+                  ]}
+                  value={tab}
+                  onChange={(val) => setTab(val as ProfileTab)}
+                  trackColor="#F1F5F9"
+                  thumbColor="#FFFFFF"
+                  textColor="#64748B"
+                  activeTextColor="#0C0600"
+                  size="md"
+                  radius={12}
+                  inset={3}
+                  equalSlots={false}
+                  className="ring-1 ring-black/[0.06]"
+                  aria-label="Sections du profil fournisseur"
+                />
               </div>
 
               {tab === "overview" && (
@@ -297,7 +343,14 @@ export function SupplierProfilePage() {
                 ) : (
                   <div className="grid gap-4 sm:grid-cols-2">
                     {supplier.products.map((prod) => (
-                      <Card key={prod.id} className="hover:ring-[#EB7215]/70">
+                      <SpotlightCard
+                        key={prod.id}
+                        theme="light"
+                        spotlightColor="#EB7215"
+                        intensity={0.1}
+                        borderGlow={0.7}
+                        className="rounded-2xl p-0 ring-1 ring-black/[0.08]"
+                      >
                         <CardHeader className="pb-2">
                           <div className="flex items-center justify-between gap-2">
                             <Badge variant="orange">{prod.category_name}</Badge>
@@ -333,7 +386,7 @@ export function SupplierProfilePage() {
                             </div>
                           )}
                         </CardContent>
-                      </Card>
+                      </SpotlightCard>
                     ))}
                   </div>
                 ))}
@@ -375,60 +428,69 @@ export function SupplierProfilePage() {
               )}
             </div>
 
-            {/* Grounded Supplier Assistant Callout */}
             <aside>
-              <Card className="sticky top-24 border-[#F6BE93]/70 bg-[#FDF1E8]/35">
-                <CardHeader>
-                  <div className="flex items-center gap-2 text-[13px] font-bold text-[#A7510F]">
-                    <Sparkles className="h-4 w-4 text-[#EB7215]" />
-                    Assistant fournisseur
-                  </div>
-                  <p className="mt-1 text-xs text-muted">
-                    Réponses basées uniquement sur le profil et le catalogue vérifiés de{" "}
-                    {supplier.name}.
-                  </p>
-                </CardHeader>
-                <CardContent className="space-y-3">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const q = "Est-ce que ce fournisseur propose du ciment CPJ 45 ?";
-                      setQuestion(q);
-                      askMutation.mutate(q);
-                    }}
-                    className="w-full rounded-lg bg-white px-3 py-2 text-left text-xs text-ink ring-1 ring-black/[0.08] hover:ring-[#EB7215] cursor-pointer"
-                  >
-                    Ex. « Propose-t-il du ciment CPJ 45 ? »
-                  </button>
-
-                  <form onSubmit={handleAsk} className="flex gap-2">
-                    <Input
-                      value={question}
-                      onChange={(e) => setQuestion(e.target.value)}
-                      placeholder="Votre question..."
-                    />
-                    <Button
-                      type="submit"
-                      size="md"
-                      disabled={askMutation.isPending}
-                      aria-label="Envoyer"
-                    >
-                      <Send className="h-4 w-4" />
-                    </Button>
-                  </form>
-
-                  {askMutation.data && (
-                    <div className="rounded-lg bg-white p-3 text-xs leading-relaxed text-ink ring-1 ring-black/[0.08] whitespace-pre-line">
-                      {askMutation.data.answer}
+              <div className="sticky top-24">
+                <BorderGlow
+                  backgroundColor="#FFFFFF"
+                  borderRadius={16}
+                  glowColor="26 92 52"
+                  colors={["#F2A162", "#EB7215", "#F97316"]}
+                  glowRadius={22}
+                  glowIntensity={0.55}
+                  fillOpacity={0.18}
+                >
+                  <CardHeader>
+                    <div className="flex items-center gap-2 text-[13px] font-bold text-[#A7510F]">
+                      <Sparkles className="h-4 w-4 text-[#EB7215]" />
+                      Assistant fournisseur
                     </div>
-                  )}
-                  {askMutation.isError && (
-                    <p className="text-xs text-error">
-                      Impossible de traiter votre question pour le moment.
+                    <p className="mt-1 text-xs text-muted">
+                      Réponses basées uniquement sur le profil et le catalogue vérifiés de{" "}
+                      {supplier.name}.
                     </p>
-                  )}
-                </CardContent>
-              </Card>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const q = "Est-ce que ce fournisseur propose du ciment CPJ 45 ?";
+                        setQuestion(q);
+                        askMutation.mutate(q);
+                      }}
+                      className="w-full rounded-lg bg-tint px-3 py-2 text-left text-xs text-ink ring-1 ring-black/[0.06] transition-colors hover:bg-[#FDF1E8] hover:text-[#A7510F] hover:ring-[#F6BE93] cursor-pointer"
+                    >
+                      Ex. « Propose-t-il du ciment CPJ 45 ? »
+                    </button>
+
+                    <form onSubmit={handleAsk} className="flex gap-2">
+                      <Input
+                        value={question}
+                        onChange={(e) => setQuestion(e.target.value)}
+                        placeholder="Votre question..."
+                      />
+                      <Button
+                        type="submit"
+                        size="md"
+                        disabled={askMutation.isPending}
+                        aria-label="Envoyer"
+                      >
+                        <Send className="h-4 w-4" />
+                      </Button>
+                    </form>
+
+                    {askMutation.data && (
+                      <div className="rounded-xl bg-tint p-3 text-xs leading-relaxed text-ink ring-1 ring-black/[0.06] whitespace-pre-line">
+                        {askMutation.data.answer}
+                      </div>
+                    )}
+                    {askMutation.isError && (
+                      <p className="text-xs text-error">
+                        Impossible de traiter votre question pour le moment.
+                      </p>
+                    )}
+                  </CardContent>
+                </BorderGlow>
+              </div>
             </aside>
           </div>
         </div>

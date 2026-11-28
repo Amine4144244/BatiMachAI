@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { apiFetch } from "@/lib/api";
+import SpotlightCard from "@/components/SpotlightCard";
 import { SupplierLayout } from "@/components/layout/SupplierLayout";
-import { Card, CardContent } from "@/components/ui/Card";
 import { ErrorState, Skeleton } from "@/components/ui/StateBlocks";
+import { apiFetch } from "@/lib/api";
 
 interface AnalyticsData {
   total_invitations: number;
@@ -25,8 +25,10 @@ export function SupplierAnalyticsPage() {
     <SupplierLayout>
       <div className="space-y-6">
         <div>
-          <h1 className="font-heading text-2xl font-bold text-navy">Analytique fournisseur</h1>
-          <p className="mt-1 text-sm text-navy/70">
+          <h1 className="font-heading text-2xl font-extrabold tracking-[-0.02em] text-[#0C0600]">
+            Analytique fournisseur
+          </h1>
+          <p className="mt-1 text-sm text-muted">
             Indicateurs calculés exclusivement à partir des demandes et devis vérifiés en base.
           </p>
         </div>
@@ -59,14 +61,19 @@ export function SupplierAnalyticsPage() {
                 value: `${data.accepted_volume_mad} MAD`,
               },
             ].map((m) => (
-              <Card key={m.label}>
-                <CardContent className="p-5">
-                  <div className="text-xs font-medium text-navy/65">{m.label}</div>
-                  <div className="mt-2 font-heading text-2xl font-bold tabular-nums text-navy">
-                    {m.value}
-                  </div>
-                </CardContent>
-              </Card>
+              <SpotlightCard
+                key={m.label}
+                theme="light"
+                spotlightColor="#EB7215"
+                intensity={0.11}
+                borderGlow={0.7}
+                className="rounded-2xl p-5 ring-1 ring-black/[0.08]"
+              >
+                <div className="text-xs font-medium text-muted">{m.label}</div>
+                <div className="mt-2 font-heading text-2xl font-bold tabular-nums text-[#0C0600]">
+                  {m.value}
+                </div>
+              </SpotlightCard>
             ))}
           </div>
         )}

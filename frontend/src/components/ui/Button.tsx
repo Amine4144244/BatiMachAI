@@ -4,11 +4,12 @@ import { motion, type HTMLMotionProps } from "motion/react";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#F97316]/15 disabled:pointer-events-none disabled:opacity-50 cursor-pointer",
+  "inline-flex items-center justify-center gap-2 rounded-lg font-medium whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#F97316]/18 disabled:pointer-events-none disabled:opacity-50 cursor-pointer",
   {
     variants: {
       variant: {
-        primary: "bg-[#F97316] text-white hover:bg-[#EA6A0C]",
+        primary:
+          "bg-[#F97316] text-white shadow-[0_1px_2px_rgba(249,115,22,0.25)] hover:bg-[#EA6A0C]",
         secondary: "bg-[#0C0600] text-white hover:bg-[#1C1008]",
         outline:
           "border border-[#DCDCDC] bg-white text-ink hover:border-[#EB7215]/60 hover:bg-tint",

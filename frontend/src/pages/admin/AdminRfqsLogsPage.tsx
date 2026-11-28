@@ -1,9 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import { apiFetch } from "@/lib/api";
 import { AdminLayout } from "@/components/layout/AdminLayout";
 import { Badge } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
 import { EmptyState, ErrorState, Skeleton } from "@/components/ui/StateBlocks";
+import { apiFetch } from "@/lib/api";
 
 interface AdminRFQ {
   id: string;
@@ -35,7 +35,9 @@ export function AdminRfqsPage() {
   return (
     <AdminLayout>
       <div className="space-y-5">
-        <h1 className="font-heading text-2xl font-bold text-navy">Suivi des RFQs</h1>
+        <h1 className="font-heading text-2xl font-extrabold tracking-[-0.02em] text-[#0C0600]">
+          Suivi des RFQs
+        </h1>
         {isLoading && <Skeleton className="h-56 w-full" />}
         {isError && (
           <ErrorState message="Erreur de chargement." onRetry={() => void refetch()} />
@@ -50,7 +52,7 @@ export function AdminRfqsPage() {
           <Card className="overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-concrete bg-offwhite text-navy/75">
+                <thead className="border-b border-black/[0.06] bg-tint text-muted">
                   <tr>
                     <th className="px-4 py-3 font-semibold">Réf.</th>
                     <th className="px-4 py-3 font-semibold">Demande</th>
@@ -60,15 +62,15 @@ export function AdminRfqsPage() {
                     <th className="px-4 py-3 font-semibold">Statut</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-concrete">
+                <tbody className="divide-y divide-black/[0.06]">
                   {data.map((r) => (
-                    <tr key={r.id} className="bg-white">
-                      <td className="px-4 py-3 font-semibold tabular-nums text-orange">
+                    <tr key={r.id} className="bg-white hover:bg-tint/50 transition-colors">
+                      <td className="px-4 py-3 font-mono font-semibold tabular-nums text-[#EB7215]">
                         {r.reference}
                       </td>
-                      <td className="px-4 py-3 font-medium text-navy">{r.title}</td>
-                      <td className="px-4 py-3 text-navy/75">{r.buyer_name}</td>
-                      <td className="px-4 py-3 text-navy/75">{r.delivery_city}</td>
+                      <td className="px-4 py-3 font-medium text-[#0C0600]">{r.title}</td>
+                      <td className="px-4 py-3 text-muted">{r.buyer_name}</td>
+                      <td className="px-4 py-3 text-muted">{r.delivery_city}</td>
                       <td className="px-4 py-3 tabular-nums">
                         {r.quotes_count} / {r.invited_count}
                       </td>
@@ -96,7 +98,9 @@ export function AdminAuditLogsPage() {
   return (
     <AdminLayout>
       <div className="space-y-5">
-        <h1 className="font-heading text-2xl font-bold text-navy">Journaux d&apos;audit</h1>
+        <h1 className="font-heading text-2xl font-extrabold tracking-[-0.02em] text-[#0C0600]">
+          Journaux d&apos;audit
+        </h1>
         {isLoading && <Skeleton className="h-56 w-full" />}
         {isError && (
           <ErrorState message="Erreur de chargement." onRetry={() => void refetch()} />
@@ -111,7 +115,7 @@ export function AdminAuditLogsPage() {
           <Card className="overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-concrete bg-offwhite text-navy/75">
+                <thead className="border-b border-black/[0.06] bg-tint text-muted">
                   <tr>
                     <th className="px-4 py-3 font-semibold">Action</th>
                     <th className="px-4 py-3 font-semibold">Acteur</th>
@@ -120,20 +124,21 @@ export function AdminAuditLogsPage() {
                     <th className="px-4 py-3 font-semibold">Date</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-concrete">
+                <tbody className="divide-y divide-black/[0.06]">
                   {data.map((log) => (
-                    <tr key={log.id} className="bg-white">
+                    <tr key={log.id} className="bg-white hover:bg-tint/50 transition-colors">
                       <td className="px-4 py-3">
                         <Badge variant="neutral">{log.action}</Badge>
                       </td>
-                      <td className="px-4 py-3 text-navy/80">{log.actor_email ?? "système"}</td>
-                      <td className="px-4 py-3 text-navy/75">
-                        {log.entity_type} ({log.entity_id.slice(0, 8)})
+                      <td className="px-4 py-3 text-ink/80">{log.actor_email ?? "système"}</td>
+                      <td className="px-4 py-3 text-muted">
+                        {log.entity_type}{" "}
+                        <span className="font-mono">({log.entity_id.slice(0, 8)})</span>
                       </td>
-                      <td className="px-4 py-3 text-navy/65 font-mono text-[11px]">
+                      <td className="px-4 py-3 text-muted font-mono text-[11px]">
                         {JSON.stringify(log.details)}
                       </td>
-                      <td className="px-4 py-3 tabular-nums text-navy/65">
+                      <td className="px-4 py-3 tabular-nums text-muted">
                         {new Date(log.created_at).toLocaleString("fr-FR")}
                       </td>
                     </tr>

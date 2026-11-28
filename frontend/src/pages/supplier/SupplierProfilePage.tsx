@@ -1,13 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileText, Plus, Save, Trash2, Upload } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
-import { apiFetch } from "@/lib/api";
 import { SupplierLayout } from "@/components/layout/SupplierLayout";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader } from "@/components/ui/Card";
 import { Input, Select, Textarea } from "@/components/ui/Input";
 import { ErrorState, Skeleton } from "@/components/ui/StateBlocks";
+import { apiFetch } from "@/lib/api";
 
 interface ZoneItem {
   city: string;
@@ -141,8 +141,10 @@ export function SupplierProfilePage() {
     <SupplierLayout>
       <div className="space-y-6">
         <div>
-          <h1 className="font-heading text-2xl font-bold text-navy">Profil entreprise</h1>
-          <p className="mt-1 text-sm text-navy/70">
+          <h1 className="font-heading text-2xl font-extrabold tracking-[-0.02em] text-[#0C0600]">
+            Profil entreprise
+          </h1>
+          <p className="mt-1 text-sm text-muted">
             Mettez à jour vos coordonnées, zones de livraison et justificatifs officiels.
           </p>
         </div>
@@ -159,7 +161,7 @@ export function SupplierProfilePage() {
           <div className="grid gap-6 lg:grid-cols-[1.5fr_1fr] items-start">
             <Card>
               <CardHeader>
-                <h2 className="font-heading text-base font-bold text-navy">
+                <h2 className="font-heading text-base font-bold text-[#0C0600]">
                   Informations générales &amp; Zones de livraison
                 </h2>
               </CardHeader>
@@ -167,13 +169,13 @@ export function SupplierProfilePage() {
                 <form onSubmit={handleSubmit} className="space-y-4">
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div>
-                      <label className="block text-xs font-medium text-navy mb-1">
+                      <label className="block text-xs font-medium text-ink mb-1">
                         Raison sociale *
                       </label>
                       <Input required value={name} onChange={(e) => setName(e.target.value)} />
                     </div>
                     <div>
-                      <label className="block text-xs font-medium text-navy mb-1">Type *</label>
+                      <label className="block text-xs font-medium text-ink mb-1">Type *</label>
                       <Select
                         value={supplierType}
                         onChange={(e) => setSupplierType(e.target.value)}
@@ -188,7 +190,7 @@ export function SupplierProfilePage() {
                   </div>
 
                   <div>
-                    <label className="block text-xs font-medium text-navy mb-1">Description</label>
+                    <label className="block text-xs font-medium text-ink mb-1">Description</label>
                     <Textarea
                       rows={3}
                       value={description}
@@ -198,34 +200,34 @@ export function SupplierProfilePage() {
 
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div>
-                      <label className="block text-xs font-medium text-navy mb-1">Ville *</label>
+                      <label className="block text-xs font-medium text-ink mb-1">Ville *</label>
                       <Input required value={city} onChange={(e) => setCity(e.target.value)} />
                     </div>
                     <div>
-                      <label className="block text-xs font-medium text-navy mb-1">Région *</label>
+                      <label className="block text-xs font-medium text-ink mb-1">Région *</label>
                       <Input required value={region} onChange={(e) => setRegion(e.target.value)} />
                     </div>
                   </div>
 
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div>
-                      <label className="block text-xs font-medium text-navy mb-1">Téléphone</label>
+                      <label className="block text-xs font-medium text-ink mb-1">Téléphone</label>
                       <Input value={phone} onChange={(e) => setPhone(e.target.value)} />
                     </div>
                     <div>
-                      <label className="block text-xs font-medium text-navy mb-1">E-mail</label>
+                      <label className="block text-xs font-medium text-ink mb-1">E-mail</label>
                       <Input value={email} onChange={(e) => setEmail(e.target.value)} />
                     </div>
                   </div>
 
                   <div>
-                    <label className="block text-xs font-medium text-navy mb-1">Adresse</label>
+                    <label className="block text-xs font-medium text-ink mb-1">Adresse</label>
                     <Input value={address} onChange={(e) => setAddress(e.target.value)} />
                   </div>
 
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div>
-                      <label className="block text-xs font-medium text-navy mb-1">
+                      <label className="block text-xs font-medium text-ink mb-1">
                         Conditions de paiement
                       </label>
                       <Input
@@ -234,7 +236,7 @@ export function SupplierProfilePage() {
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-medium text-navy mb-1">
+                      <label className="block text-xs font-medium text-ink mb-1">
                         Horaires d&apos;ouverture
                       </label>
                       <Input
@@ -245,9 +247,9 @@ export function SupplierProfilePage() {
                   </div>
 
                   {/* Delivery Zones */}
-                  <div className="border-t border-concrete pt-4 space-y-3">
+                  <div className="border-t border-black/[0.06] pt-4 space-y-3">
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold uppercase tracking-wide text-navy/70">
+                      <span className="text-xs font-bold uppercase tracking-wide text-muted">
                         Zones de livraison ({zones.length})
                       </span>
                       <Button
@@ -275,7 +277,7 @@ export function SupplierProfilePage() {
                     {zones.map((z, idx) => (
                       <div
                         key={idx}
-                        className="grid gap-2 sm:grid-cols-[1fr_1fr_90px_auto] items-center rounded-[10px] border border-concrete bg-offwhite p-2.5"
+                        className="grid gap-2 sm:grid-cols-[1fr_1fr_90px_auto] items-center rounded-xl bg-tint p-2.5 ring-1 ring-black/[0.06]"
                       >
                         <Input
                           value={z.city}
@@ -324,7 +326,8 @@ export function SupplierProfilePage() {
                         <button
                           type="button"
                           onClick={() => setZones((prev) => prev.filter((_, i) => i !== idx))}
-                          className="p-1.5 text-navy/55 hover:text-error"
+                          aria-label="Supprimer la zone"
+                          className="p-1.5 text-muted hover:text-error cursor-pointer"
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>
@@ -348,7 +351,7 @@ export function SupplierProfilePage() {
             <Card>
               <CardHeader>
                 <div className="flex items-center justify-between">
-                  <h2 className="font-heading text-base font-bold text-navy">
+                  <h2 className="font-heading text-base font-bold text-[#0C0600]">
                     Documents de vérification
                   </h2>
                   <Badge variant={data.verification_status === "verified" ? "verified" : "pending"}>
@@ -361,15 +364,15 @@ export function SupplierProfilePage() {
               </CardHeader>
               <CardContent className="space-y-4 text-xs">
                 <div className="space-y-2">
-                  <label className="block font-medium text-navy">Type de document</label>
+                  <label className="block font-medium text-ink">Type de document</label>
                   <Select value={docType} onChange={(e) => setDocType(e.target.value)}>
                     <option value="rc">Registre de Commerce (RC)</option>
                     <option value="ice">Identifiant Commun de l&apos;Entreprise (ICE)</option>
                     <option value="patente">Patente</option>
                     <option value="autre">Autre justificatif</option>
                   </Select>
-                  <label className="flex items-center justify-center gap-2 rounded-[10px] border border-dashed border-navy/30 bg-offwhite px-4 py-4 font-medium text-navy hover:border-orange cursor-pointer">
-                    <Upload className="h-4 w-4 text-orange" />
+                  <label className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-black/20 bg-tint px-4 py-4 font-medium text-ink hover:border-[#EB7215] cursor-pointer transition-colors">
+                    <Upload className="h-4 w-4 text-[#EB7215]" />
                     <span>Déposer un PDF ou image (max 10 Mo)</span>
                     <input
                       type="file"
@@ -384,19 +387,19 @@ export function SupplierProfilePage() {
                   {uploadError && <p className="text-error font-medium">{uploadError}</p>}
                 </div>
 
-                <div className="divide-y divide-concrete border-t border-concrete pt-2">
+                <div className="divide-y divide-black/[0.06] border-t border-black/[0.06] pt-2">
                   {data.documents.length === 0 ? (
-                    <p className="py-2 text-navy/65">Aucun document déposé.</p>
+                    <p className="py-2 text-muted">Aucun document déposé.</p>
                   ) : (
                     data.documents.map((doc) => (
                       <div key={doc.id} className="flex items-center justify-between py-2.5">
                         <div className="flex items-center gap-2 truncate">
-                          <FileText className="h-4 w-4 shrink-0 text-orange" />
+                          <FileText className="h-4 w-4 shrink-0 text-[#EB7215]" />
                           <div className="truncate">
-                            <div className="font-medium text-navy truncate">
+                            <div className="font-medium text-ink truncate">
                               {doc.original_filename}
                             </div>
-                            <div className="uppercase text-[10px] text-navy/60">
+                            <div className="font-mono uppercase text-[10px] text-muted">
                               {doc.doc_type}
                             </div>
                           </div>

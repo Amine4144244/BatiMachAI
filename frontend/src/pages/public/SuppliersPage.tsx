@@ -2,18 +2,22 @@ import { useQuery } from "@tanstack/react-query";
 import { Filter, Search, X } from "lucide-react";
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
+import BlurText from "@/components/BlurText";
+import CountUp from "@/components/CountUp";
+import Waves from "@/components/Waves";
+import { PublicLayout } from "@/components/layout/PublicLayout";
+import { SupplierCard } from "@/components/shared/SupplierCard";
+import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
+import { Input, Select } from "@/components/ui/Input";
+import { ScrollProgressBar, StaggerGrid, StaggerItem } from "@/components/ui/MotionPrimitives";
+import { CardGridSkeleton, EmptyState, ErrorState } from "@/components/ui/StateBlocks";
 import {
   apiFetch,
   type CategoryPublic,
   type PaginatedSuppliersResponse,
   type PublicMetaResponse,
 } from "@/lib/api";
-import { PublicLayout } from "@/components/layout/PublicLayout";
-import { SupplierCard } from "@/components/shared/SupplierCard";
-import { Badge } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
-import { Input, Select } from "@/components/ui/Input";
-import { CardGridSkeleton, EmptyState, ErrorState } from "@/components/ui/StateBlocks";
 
 export function SuppliersPage() {
   const [searchParams] = useSearchParams();
@@ -60,6 +64,15 @@ export function SuppliersPage() {
     setDeliveryAvailable(false);
     setPage(1);
   };
+
+  const activeFiltersCount = [
+    q.trim(),
+    city,
+    category,
+    supplierType,
+    verifiedOnly,
+    deliveryAvailable,
+  ].filter(Boolean).length;
 
   const filterForm = (
     <div className="space-y-4">
@@ -159,14 +172,39 @@ export function SuppliersPage() {
 
   return (
     <PublicLayout>
-      <section className="relative border-b border-black/[0.06] bg-white">
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-44 bg-dashed-grid-fade" />
-        <div className="relative mx-auto max-w-[1163px] px-4 py-10 lg:px-6">
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+      <ScrollProgressBar />
+
+      <section className="relative overflow-hidden border-b border-black/[0.06] bg-white">
+        <div className="pointer-events-none absolute inset-0 opacity-65">
+          <Waves
+            lineColor="rgba(12, 6, 0, 0.08)"
+            accentColor="#EB7215"
+            lineStyle="dashed"
+            spacing={24}
+            amplitude={14}
+            speed={0.4}
+            opacity={0.55}
+            lightMode
+            mouseInteraction
+            clickRipple={false}
+          />
+        </div>
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-44 bg-dashed-grid-fade opacity-70" />
+
+        <div className="relative z-10 mx-auto max-w-[1220px] px-4 py-12 lg:px-6">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
             <div>
               <Badge variant="orange">Annuaire BTP</Badge>
-              <h1 className="mt-2 font-heading text-[clamp(1.75rem,3.2vw,2.5rem)] font-extrabold leading-[1.08] tracking-[-0.025em] text-[#0C0600]">
-                Fournisseurs de matériaux au Maroc
+              <h1 className="mt-2 font-heading text-[clamp(1.75rem,3.2vw,2.65rem)] font-extrabold leading-[1.08] tracking-[-0.025em] text-[#0C0600]">
+                <BlurText
+                  as="span"
+                  text="Fournisseurs de matériaux au Maroc"
+                  animateBy="words"
+                  effect="focus"
+                  delay={35}
+                  blur={4}
+                  trigger="load"
+                />
               </h1>
               <p className="mt-1.5 text-sm text-muted">
                 Découvrez les négociants, fabricants et distributeurs par ville et spécialité.
@@ -182,7 +220,7 @@ export function SuppliersPage() {
                     setPage(1);
                   }}
                   placeholder="Rechercher un fournisseur ou produit..."
-                  className="pl-9"
+                  className="pl-9 bg-white/95 backdrop-blur-sm"
                 />
               </div>
               <Button
@@ -192,17 +230,24 @@ export function SuppliersPage() {
                 onClick={() => setMobileFiltersOpen(true)}
               >
                 <Filter className="h-4 w-4 text-[#EB7215]" />
-                Filtres
+                Filtres{activeFiltersCount > 0 ? ` (${activeFiltersCount})` : ""}
               </Button>
             </div>
           </div>
         </div>
       </section>
 
-      <div className="mx-auto max-w-[1163px] px-4 py-8 lg:px-6">
-        <div className="grid gap-8 lg:grid-cols-[250px_1fr]">
-          <aside className="hidden lg:block rounded-2xl bg-white p-5 ring-1 ring-black/[0.08] h-fit">
-            <h2 className="font-heading text-sm font-bold text-ink mb-4">Filtres</h2>
+      <div className="mx-auto max-w-[1220px] px-4 py-8 lg:px-6">
+        <div className="grid gap-8 lg:grid-cols-[270px_1fr]">
+          <aside className="hidden lg:block sticky top-24 rounded-2xl bg-white p-5 ring-1 ring-black/[0.08] shadow-[0_1px_2px_rgba(15,23,42,0.03)] h-fit">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="font-heading text-sm font-bold text-[#0C0600]">Filtres</h2>
+              {activeFiltersCount > 0 && (
+                <span className="rounded-full bg-[#FDF1E8] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#A7510F] ring-1 ring-[#F6BE93]">
+                  {activeFiltersCount} actif{activeFiltersCount > 1 ? "s" : ""}
+                </span>
+              )}
+            </div>
             {filterForm}
           </aside>
 
@@ -227,15 +272,19 @@ export function SuppliersPage() {
             )}
             {data && data.items.length > 0 && (
               <>
-                <div className="mb-4 text-xs font-medium text-muted">
-                  {data.total} fournisseur{data.total > 1 ? "s" : ""} trouvé
-                  {data.total > 1 ? "s" : ""}
+                <div className="mb-4 flex items-center justify-between text-xs font-medium text-muted">
+                  <span className="tabular-nums">
+                    <CountUp to={data.total} duration={0.7} /> fournisseur
+                    {data.total > 1 ? "s" : ""} trouvé{data.total > 1 ? "s" : ""}
+                  </span>
                 </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 justify-items-center">
+                <StaggerGrid className="grid grid-cols-1 md:grid-cols-2 gap-6 justify-items-center">
                   {data.items.map((sup) => (
-                    <SupplierCard key={sup.id} supplier={sup} />
+                    <StaggerItem key={sup.id} className="flex w-full justify-center">
+                      <SupplierCard supplier={sup} />
+                    </StaggerItem>
                   ))}
-                </div>
+                </StaggerGrid>
 
                 {totalPages > 1 && (
                   <div className="mt-8 flex items-center justify-center gap-2">
@@ -269,18 +318,19 @@ export function SuppliersPage() {
       {mobileFiltersOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
           <div
-            className="fixed inset-0 bg-black/40"
+            className="fixed inset-0 bg-[#0C0600]/45 backdrop-blur-xs"
             onClick={() => setMobileFiltersOpen(false)}
           />
-          <div className="relative ml-auto w-80 max-w-full bg-white p-5 h-full overflow-y-auto shadow-lg">
+          <div className="relative ml-auto w-80 max-w-full bg-white p-5 h-full overflow-y-auto shadow-xl">
             <div className="flex items-center justify-between mb-4">
-              <h2 className="font-heading text-base font-bold text-ink">Filtres</h2>
+              <h2 className="font-heading text-base font-bold text-[#0C0600]">Filtres</h2>
               <button
                 type="button"
                 onClick={() => setMobileFiltersOpen(false)}
                 aria-label="Fermer"
+                className="rounded-lg p-1 text-muted hover:bg-tint hover:text-ink"
               >
-                <X className="h-5 w-5 text-ink" />
+                <X className="h-5 w-5" />
               </button>
             </div>
             {filterForm}

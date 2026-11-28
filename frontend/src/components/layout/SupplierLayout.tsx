@@ -12,12 +12,13 @@ import {
   UserCircle,
   X,
 } from "lucide-react";
+import { motion } from "motion/react";
 import { useState, type ReactNode } from "react";
-import { Link, NavLink, useNavigate } from "react-router-dom";
-import { useAuth } from "@/lib/auth";
-import { cn } from "@/lib/utils";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
+import { useAuth } from "@/lib/auth";
+import { cn } from "@/lib/utils";
 
 const SUPPLIER_NAV = [
   { to: "/supplier/dashboard", label: "Vue d'ensemble", icon: LayoutDashboard },
@@ -32,19 +33,20 @@ export function SupplierLayout({ children }: { children: ReactNode }) {
   const { user, isLoading, logout } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
   const navigate = useNavigate();
+  const location = useLocation();
 
   if (!isLoading && (!user || user.role !== "supplier")) {
     return (
-      <div className="min-h-screen bg-offwhite flex items-center justify-center px-4">
+      <div className="min-h-screen bg-tint flex items-center justify-center px-4">
         <Card className="w-full max-w-md">
           <CardContent className="p-8 text-center space-y-4">
-            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-offwhite text-navy">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-tint text-[#0C0600] ring-1 ring-black/[0.08]">
               <Lock className="h-5 w-5" />
             </div>
-            <h1 className="font-heading text-xl font-bold text-navy">
+            <h1 className="font-heading text-xl font-bold text-[#0C0600]">
               {user ? "Accès réservé aux fournisseurs" : "Connexion fournisseur requise"}
             </h1>
-            <p className="text-sm text-navy/75">
+            <p className="text-sm text-muted">
               {user
                 ? "Votre compte actuel n'est pas un compte fournisseur. Connectez-vous avec un compte fournisseur pour accéder à cet espace."
                 : "Connectez-vous à votre compte fournisseur pour gérer votre catalogue et vos demandes de devis."}
@@ -64,9 +66,9 @@ export function SupplierLayout({ children }: { children: ReactNode }) {
   }
 
   const sidebarContent = (
-    <div className="flex h-full flex-col bg-white border-r border-black/[0.08] w-[250px]">
+    <div className="flex h-full flex-col bg-white border-r border-black/[0.08] w-[256px]">
       <div className="flex items-center justify-between border-b border-black/[0.06] px-4 h-16 shrink-0">
-        <Link to="/" className="flex items-center gap-2">
+        <Link to="/" className="flex items-center gap-2.5">
           <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#0C0600] text-white">
             <Building2 className="h-4 w-4 text-[#F97316]" />
           </div>
@@ -74,12 +76,13 @@ export function SupplierLayout({ children }: { children: ReactNode }) {
             <div className="font-heading text-sm font-bold text-[#0C0600] leading-none">
               BatiMatch <span className="text-[#F97316]">AI</span>
             </div>
-            <div className="text-[11px] text-muted">Espace Fournisseur</div>
+            <div className="mt-0.5 text-[11px] text-muted">Espace Fournisseur</div>
           </div>
         </Link>
         <button
           type="button"
           onClick={() => setMobileOpen(false)}
+          aria-label="Fermer le menu"
           className="lg:hidden p-1 text-ink"
         >
           <X className="h-5 w-5" />
@@ -89,22 +92,26 @@ export function SupplierLayout({ children }: { children: ReactNode }) {
       <nav className="flex-1 p-3 space-y-1">
         {SUPPLIER_NAV.map((item) => {
           const Icon = item.icon;
+          const active = location.pathname.startsWith(item.to);
           return (
             <NavLink
               key={item.to}
               to={item.to}
               onClick={() => setMobileOpen(false)}
-              className={({ isActive }) =>
-                cn(
-                  "flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium transition-colors",
-                  isActive
-                    ? "bg-[#FDF1E8] text-[#A7510F] font-semibold ring-1 ring-[#F6BE93]"
-                    : "text-muted hover:bg-tint hover:text-ink",
-                )
-              }
+              className={cn(
+                "relative flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] font-medium transition-colors",
+                active ? "text-[#A7510F] font-semibold" : "text-muted hover:bg-tint hover:text-ink",
+              )}
             >
-              <Icon className="h-4 w-4 shrink-0 text-[#EB7215]" />
-              {item.label}
+              {active && (
+                <motion.span
+                  layoutId="supplier-nav-active"
+                  transition={{ type: "spring", stiffness: 360, damping: 32 }}
+                  className="absolute inset-0 rounded-xl bg-[#FDF1E8] ring-1 ring-[#F6BE93]"
+                />
+              )}
+              <Icon className="relative z-10 h-4 w-4 shrink-0 text-[#EB7215]" />
+              <span className="relative z-10">{item.label}</span>
             </NavLink>
           );
         })}
@@ -113,7 +120,7 @@ export function SupplierLayout({ children }: { children: ReactNode }) {
       <div className="border-t border-black/[0.06] p-3 space-y-2 text-xs">
         <Link
           to="/"
-          className="flex items-center gap-2 rounded-lg px-3 py-2 text-muted hover:bg-tint hover:text-ink"
+          className="flex items-center gap-2 rounded-lg px-3 py-2 text-muted hover:bg-tint hover:text-ink transition-colors"
         >
           <ExternalLink className="h-3.5 w-3.5" />
           Voir le site public
@@ -130,7 +137,8 @@ export function SupplierLayout({ children }: { children: ReactNode }) {
                 void logout().then(() => navigate("/"));
               }}
               title="Se déconnecter"
-              className="p-1 text-muted hover:text-ink"
+              aria-label="Se déconnecter"
+              className="p-1 text-muted hover:text-ink cursor-pointer"
             >
               <LogOut className="h-4 w-4" />
             </button>
@@ -145,28 +153,29 @@ export function SupplierLayout({ children }: { children: ReactNode }) {
       <aside className="hidden lg:block shrink-0">{sidebarContent}</aside>
 
       <div className="flex flex-1 flex-col min-w-0">
-        <header className="flex h-14 items-center justify-between border-b border-concrete bg-white px-4 lg:hidden">
+        <header className="flex h-14 items-center justify-between border-b border-black/[0.06] bg-white px-4 lg:hidden">
           <button
             type="button"
             onClick={() => setMobileOpen(true)}
-            className="inline-flex items-center gap-2 text-sm font-semibold text-navy"
+            className="inline-flex items-center gap-2 text-sm font-semibold text-[#0C0600]"
           >
             <Menu className="h-5 w-5" />
             Menu fournisseur
           </button>
-          <span className="font-heading text-sm font-bold text-navy">
-            BatiMatch <span className="text-orange">Pro</span>
+          <span className="font-heading text-sm font-bold text-[#0C0600]">
+            BatiMatch <span className="text-[#F97316]">Pro</span>
           </span>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto">
-          {children}
-        </main>
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto">{children}</main>
       </div>
 
       {mobileOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
-          <div className="fixed inset-0 bg-navy/40" onClick={() => setMobileOpen(false)} />
+          <div
+            className="fixed inset-0 bg-[#0C0600]/45 backdrop-blur-xs"
+            onClick={() => setMobileOpen(false)}
+          />
           <div className="relative z-10 h-full">{sidebarContent}</div>
         </div>
       )}

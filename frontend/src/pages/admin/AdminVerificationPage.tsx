@@ -1,13 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ExternalLink, FileText, HelpCircle, X } from "lucide-react";
 import { useState } from "react";
-import { apiFetch, getStoredAccessToken } from "@/lib/api";
 import { AdminLayout } from "@/components/layout/AdminLayout";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
 import { EmptyState, ErrorState, Skeleton } from "@/components/ui/StateBlocks";
+import { apiFetch, getStoredAccessToken } from "@/lib/api";
 
 interface VerificationSupplier {
   supplier_id: string;
@@ -80,10 +80,10 @@ export function AdminVerificationPage() {
     <AdminLayout>
       <div className="space-y-6">
         <div>
-          <h1 className="font-heading text-2xl font-bold text-navy">
+          <h1 className="font-heading text-2xl font-extrabold tracking-[-0.02em] text-[#0C0600]">
             File de vérification fournisseurs
           </h1>
-          <p className="mt-1 text-xs text-navy/70">
+          <p className="mt-1 text-xs text-muted">
             Examinez les justificatifs (RC, ICE, patente) et validez les comptes professionnels.
           </p>
         </div>
@@ -98,10 +98,10 @@ export function AdminVerificationPage() {
               key={f.id}
               type="button"
               onClick={() => setStatusFilter(f.id)}
-              className={`rounded-full px-3.5 py-1.5 text-xs font-medium cursor-pointer ${
+              className={`rounded-full px-3.5 py-1.5 text-xs font-semibold cursor-pointer transition-colors ${
                 statusFilter === f.id
-                  ? "bg-navy text-white"
-                  : "border border-concrete bg-white text-navy/80"
+                  ? "bg-[#0C0600] text-white"
+                  : "bg-white text-muted ring-1 ring-black/[0.08] hover:text-ink"
               }`}
             >
               {f.label}
@@ -129,7 +129,9 @@ export function AdminVerificationPage() {
               <CardHeader className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2">
                 <div>
                   <div className="flex items-center gap-2">
-                    <h2 className="font-heading text-base font-bold text-navy">{item.name}</h2>
+                    <h2 className="font-heading text-base font-bold text-[#0C0600]">
+                      {item.name}
+                    </h2>
                     <Badge
                       variant={
                         item.verification_status === "verified"
@@ -142,7 +144,7 @@ export function AdminVerificationPage() {
                       {item.verification_status}
                     </Badge>
                   </div>
-                  <div className="text-xs text-navy/70 mt-0.5">
+                  <div className="text-xs text-muted mt-0.5">
                     {item.city}, {item.region} • {item.supplier_type} • {item.email} •{" "}
                     {item.phone}
                   </div>
@@ -151,11 +153,11 @@ export function AdminVerificationPage() {
 
               <CardContent className="space-y-4 text-xs">
                 <div>
-                  <div className="font-semibold text-navy mb-2">
+                  <div className="font-semibold text-ink mb-2">
                     Justificatifs soumis ({item.documents.length})
                   </div>
                   {item.documents.length === 0 ? (
-                    <p className="text-navy/60">Aucun document joint pour le moment.</p>
+                    <p className="text-muted">Aucun document joint pour le moment.</p>
                   ) : (
                     <div className="flex flex-wrap gap-2">
                       {item.documents.map((doc) => (
@@ -165,10 +167,10 @@ export function AdminVerificationPage() {
                           onClick={() =>
                             void openAuthenticatedDocument(doc.download_url, doc.original_filename)
                           }
-                          className="inline-flex items-center gap-1.5 rounded-[10px] border border-concrete bg-offwhite px-3 py-1.5 font-medium text-navy hover:border-orange cursor-pointer"
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-tint px-3 py-1.5 font-medium text-ink ring-1 ring-black/[0.08] hover:ring-[#EB7215] cursor-pointer transition-colors"
                         >
-                          <FileText className="h-3.5 w-3.5 text-orange" />
-                          <span className="uppercase">{doc.doc_type}</span> :{" "}
+                          <FileText className="h-3.5 w-3.5 text-[#EB7215]" />
+                          <span className="font-mono uppercase">{doc.doc_type}</span> :{" "}
                           {doc.original_filename}
                           <ExternalLink className="h-3 w-3 opacity-60" />
                         </button>
@@ -177,7 +179,7 @@ export function AdminVerificationPage() {
                   )}
                 </div>
 
-                <div className="flex flex-col sm:flex-row gap-2.5 pt-2 border-t border-concrete">
+                <div className="flex flex-col sm:flex-row gap-2.5 pt-3 border-t border-black/[0.06]">
                   <Input
                     value={notesBySupplier[item.supplier_id] ?? item.verification_notes ?? ""}
                     onChange={(e) =>

@@ -1,10 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { apiFetch } from "@/lib/api";
 import { SupplierLayout } from "@/components/layout/SupplierLayout";
 import { Badge } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
 import { EmptyState, ErrorState, Skeleton } from "@/components/ui/StateBlocks";
+import { apiFetch } from "@/lib/api";
 
 interface SupplierQuotationItem {
   id: string;
@@ -41,8 +41,10 @@ export function SupplierQuotationsPage() {
     <SupplierLayout>
       <div className="space-y-6">
         <div>
-          <h1 className="font-heading text-2xl font-bold text-navy">Historique des devis</h1>
-          <p className="mt-1 text-sm text-navy/70">
+          <h1 className="font-heading text-2xl font-extrabold tracking-[-0.02em] text-[#0C0600]">
+            Historique des devis
+          </h1>
+          <p className="mt-1 text-sm text-muted">
             Suivez les offres envoyées aux acheteurs et leur statut.
           </p>
         </div>
@@ -65,7 +67,7 @@ export function SupplierQuotationsPage() {
           <Card className="overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-concrete bg-offwhite text-navy/75">
+                <thead className="border-b border-black/[0.06] bg-tint text-muted">
                   <tr>
                     <th className="px-4 py-3 font-semibold">Réf. Devis</th>
                     <th className="px-4 py-3 font-semibold">Demande (RFQ)</th>
@@ -75,27 +77,27 @@ export function SupplierQuotationsPage() {
                     <th className="px-4 py-3 font-semibold">Statut</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-concrete">
+                <tbody className="divide-y divide-black/[0.06]">
                   {data.map((q) => {
                     const meta = STATUS_BADGE[q.status];
                     return (
-                      <tr key={q.id} className="bg-white">
-                        <td className="px-4 py-3 font-semibold tabular-nums text-navy">
+                      <tr key={q.id} className="bg-white hover:bg-tint/50 transition-colors">
+                        <td className="px-4 py-3 font-mono font-semibold tabular-nums text-[#0C0600]">
                           {q.reference}
                         </td>
                         <td className="px-4 py-3">
                           <Link
                             to={`/supplier/requests/${q.rfq_id}`}
-                            className="font-medium text-navy hover:text-orange"
+                            className="font-medium text-ink hover:text-[#EB7215]"
                           >
                             {q.rfq_reference} — {q.rfq_title}
                           </Link>
                         </td>
-                        <td className="px-4 py-3 text-navy/75">{q.delivery_city}</td>
-                        <td className="px-4 py-3 text-navy/75">
+                        <td className="px-4 py-3 text-muted">{q.delivery_city}</td>
+                        <td className="px-4 py-3 text-muted">
                           {q.delivery_lead_days ? `${q.delivery_lead_days} j` : "—"}
                         </td>
-                        <td className="px-4 py-3 font-bold tabular-nums text-navy">
+                        <td className="px-4 py-3 font-bold tabular-nums text-[#0C0600]">
                           {q.total_ttc} {q.currency}
                         </td>
                         <td className="px-4 py-3">
