@@ -323,19 +323,24 @@ export function HomePage() {
           {marqueeItems.length > 0 && (
             <div className="ed-mq-mask overflow-hidden">
               <div className="ed-mq-track items-center gap-14 sm:gap-20">
-                {marqueeItems.map((cat, idx) => (
-                  <Link
-                    key={`${cat.id}-${idx}`}
-                    to={`/materials?category=${cat.slug}`}
-                    className="inline-flex shrink-0 items-center gap-2.5 text-[14px] font-medium text-[#64748B] transition-colors hover:text-[#EB7215]"
-                  >
-                    <Layers className="h-4 w-4 text-[#EB7215]/80" />
-                    <span>{cat.name_fr}</span>
-                    <span className="font-mono text-[11px] tabular-nums text-[#64748B]/70">
-                      ({cat.product_count})
-                    </span>
-                  </Link>
-                ))}
+                {marqueeItems.map((cat, idx) => {
+                  const isDuplicate = idx >= (categories?.length ?? 0);
+                  return (
+                    <Link
+                      key={`${cat.id}-${idx}`}
+                      to={`/materials?category=${cat.slug}`}
+                      aria-hidden={isDuplicate || undefined}
+                      tabIndex={isDuplicate ? -1 : undefined}
+                      className="inline-flex shrink-0 items-center gap-2.5 text-[14px] font-medium text-[#64748B] transition-colors hover:text-[#EB7215]"
+                    >
+                      <Layers className="h-4 w-4 text-[#EB7215]/80" />
+                      <span>{cat.name_fr}</span>
+                      <span className="font-mono text-[11px] tabular-nums text-[#64748B]/70">
+                        ({cat.product_count})
+                      </span>
+                    </Link>
+                  );
+                })}
               </div>
             </div>
           )}

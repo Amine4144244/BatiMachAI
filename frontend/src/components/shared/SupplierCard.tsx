@@ -1,28 +1,28 @@
 import { ArrowRight, MapPin, MessageSquare, Package, ShieldCheck, Truck } from "lucide-react";
+import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { apiFetch, type SupplierSummaryPublic } from "@/lib/api";
+import { startSupplierQuoteConversation, type SupplierSummaryPublic } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { Badge } from "@/components/ui/Badge";
 
 export function SupplierCard({ supplier }: { supplier: SupplierSummaryPublic }) {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const [requesting, setRequesting] = useState(false);
 
   const handleRequestQuote = async () => {
     if (!user) {
       navigate(`/login?redirect=${encodeURIComponent(`/suppliers/${supplier.slug}`)}`);
       return;
     }
+    setRequesting(true);
     try {
-      const res = await apiFetch<{ conversation_id: string }>("/api/public/conversations", {
-        method: "POST",
-        body: JSON.stringify({
-          initial_message: `Je souhaite demander un devis à ${supplier.name} (${supplier.city}).`,
-        }),
-      });
-      navigate(`/app/chat/${res.conversation_id}`);
+      const conversationId = await startSupplierQuoteConversation(supplier.name, supplier.city);
+      navigate(`/app/chat/${conversationId}`);
     } catch {
       navigate(`/suppliers/${supplier.slug}`);
+    } finally {
+      setRequesting(false);
     }
   };
 
@@ -116,8 +116,9 @@ export function SupplierCard({ supplier }: { supplier: SupplierSummaryPublic }) 
         <div className="flex items-center gap-2">
           <button
             type="button"
+            disabled={requesting}
             onClick={() => void handleRequestQuote()}
-            className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1.5 text-[12px] font-medium text-[#0C0600] ring-1 ring-[rgba(12,6,0,0.12)] transition-colors hover:bg-[#FDF1E8] hover:text-[#A7510F] hover:ring-[#F6BE93] cursor-pointer"
+            className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1.5 text-[12px] font-medium text-[#0C0600] ring-1 ring-[rgba(12,6,0,0.12)] transition-colors hover:bg-[#FDF1E8] hover:text-[#A7510F] hover:ring-[#F6BE93] disabled:opacity-50 cursor-pointer"
           >
             <MessageSquare className="h-3 w-3 text-[#EB7215]" />
             Devis

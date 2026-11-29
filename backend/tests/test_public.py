@@ -82,6 +82,12 @@ def test_start_public_conversation_and_supplier_application(client):
     assert preview.status_code == 200
     assert len(preview.json()["messages"]) == 1
 
+    invalid_preview = client.get(
+        "/api/public/conversations/not-a-uuid",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert invalid_preview.status_code == 422
+
     email = f"nouveau_{uuid.uuid4().hex[:8]}@fournisseur.ma"
     app_res = client.post(
         "/api/public/supplier-applications",

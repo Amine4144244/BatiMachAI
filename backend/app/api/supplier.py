@@ -45,6 +45,8 @@ from app.schemas.supplier import (
     SupplierQuotationResponse,
     SupplierRequestDetailResponse,
 )
+from app.services.media import collect_unused_media_key, load_media_urls
+from app.services.storage import StorageService, get_storage_service
 
 router = APIRouter(prefix="/api/supplier", tags=["supplier"])
 
@@ -153,11 +155,11 @@ def _validate_public_media(
     return media.id
 
 
-def _serialize_product(db: Session, p: Product) -> SupplierProductResponse:
-    image_url = None
-    if p.image_file_id:
-        media = db.scalar(select(MediaFile).where(MediaFile.id == p.image_file_id))
-        image_url = media.url if media else None
+def _serialize_product(
+    p: Product,
+    media_urls: dict[uuid.UUID, str] | None = None,
+) -> SupplierProductResponse:
+    image_url = media_urls.get(p.image_file_id) if (media_urls and p.image_file_id) else None
     return SupplierProductResponse(
         id=p.id,
         category_id=p.category_id,
@@ -256,10 +258,7 @@ def get_supplier_overview(
 
 
 def _build_profile_response(db: Session, sup: Supplier) -> SupplierProfileResponse:
-    logo_url = None
-    if sup.logo_file_id:
-        media = db.scalar(select(MediaFile).where(MediaFile.id == sup.logo_file_id))
-        logo_url = media.url if media else None
+    logo_url = load_media_urls(db, [sup.logo_file_id]).get(sup.logo_file_id) if sup.logo_file_id else None
 
     doc_file_ids = [d.media_file_id for d in sup.documents]
     media_map: dict[uuid.UUID, MediaFile] = {}
@@ -322,8 +321,10 @@ def update_supplier_profile(
     payload: SupplierProfileUpdateRequest,
     current_user: User = Depends(require_supplier),
     db: Session = Depends(get_db),
+    storage: StorageService = Depends(get_storage_service),
 ):
     sup = _resolve_supplier(db, current_user)
+    old_logo_id = sup.logo_file_id
     sup.name = payload.name.strip()
     sup.description = payload.description.strip() if payload.description else None
     sup.supplier_type = payload.supplier_type.strip()
@@ -363,7 +364,15 @@ def update_supplier_profile(
             )
         )
 
+    stale_logo_key = (
+        collect_unused_media_key(db, old_logo_id)
+        if old_logo_id and old_logo_id != sup.logo_file_id
+        else None
+    )
+
     db.commit()
+    if stale_logo_key:
+        storage.delete(stale_logo_key)
     refreshed = _resolve_supplier(db, current_user)
     return _build_profile_response(db, refreshed)
 
@@ -376,7 +385,11 @@ def attach_supplier_document(
 ):
     sup = _resolve_supplier(db, current_user)
     media = db.scalar(select(MediaFile).where(MediaFile.id == payload.media_file_id))
-    if not media or media.uploaded_by_user_id != current_user.id:
+    if (
+        not media
+        or media.uploaded_by_user_id != current_user.id
+        or media.purpose != "supplier_doc"
+    ):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Document média invalide.")
 
     doc = SupplierDocument(
@@ -415,7 +428,8 @@ def list_supplier_products(
         .options(selectinload(Product.category))
         .order_by(Product.updated_at.desc())
     ).all()
-    return [_serialize_product(db, p) for p in products]
+    media_urls = load_media_urls(db, [p.image_file_id for p in products])
+    return [_serialize_product(p, media_urls) for p in products]
 
 
 @router.post("/products", response_model=SupplierProductResponse, status_code=status.HTTP_201_CREATED)
@@ -470,7 +484,8 @@ def create_supplier_product(
     loaded = db.scalar(
         select(Product).where(Product.id == prod.id).options(selectinload(Product.category))
     )
-    return _serialize_product(db, loaded)
+    assert loaded is not None
+    return _serialize_product(loaded, load_media_urls(db, [loaded.image_file_id]))
 
 
 @router.put("/products/{product_id}", response_model=SupplierProductResponse)
@@ -479,6 +494,7 @@ def update_supplier_product(
     payload: SupplierProductInput,
     current_user: User = Depends(require_supplier),
     db: Session = Depends(get_db),
+    storage: StorageService = Depends(get_storage_service),
 ):
     sup = _resolve_supplier(db, current_user)
     prod = db.scalar(
@@ -498,6 +514,7 @@ def update_supplier_product(
             detail="Un tarif unitaire est requis lorsque le prix est confirmé.",
         )
 
+    old_image_id = prod.image_file_id
     image_file_id = (
         _validate_public_media(
             db,
@@ -525,12 +542,21 @@ def update_supplier_product(
     if payload.price_confirmed:
         prod.price_updated_at = datetime.now(timezone.utc)
 
+    stale_image_key = (
+        collect_unused_media_key(db, old_image_id)
+        if old_image_id and old_image_id != image_file_id
+        else None
+    )
+
     db.commit()
+    if stale_image_key:
+        storage.delete(stale_image_key)
     db.refresh(prod)
     loaded = db.scalar(
         select(Product).where(Product.id == prod.id).options(selectinload(Product.category))
     )
-    return _serialize_product(db, loaded)
+    assert loaded is not None
+    return _serialize_product(loaded, load_media_urls(db, [loaded.image_file_id]))
 
 
 @router.delete("/products/{product_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -538,13 +564,18 @@ def delete_supplier_product(
     product_id: uuid.UUID,
     current_user: User = Depends(require_supplier),
     db: Session = Depends(get_db),
+    storage: StorageService = Depends(get_storage_service),
 ):
     sup = _resolve_supplier(db, current_user)
     prod = db.scalar(select(Product).where(Product.id == product_id))
     if not prod or prod.supplier_id != sup.id:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Produit introuvable.")
+    old_image_id = prod.image_file_id
     db.delete(prod)
+    stale_image_key = collect_unused_media_key(db, old_image_id)
     db.commit()
+    if stale_image_key:
+        storage.delete(stale_image_key)
 
 
 @router.get("/requests", response_model=list[SupplierInvitationSummary])

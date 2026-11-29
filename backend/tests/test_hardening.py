@@ -1,9 +1,12 @@
+import asyncio
+import io
 from decimal import Decimal
-from fastapi import HTTPException
+from fastapi import HTTPException, UploadFile
 import pytest
 
 from app.agent.orchestrator import clean_agent_text
 from app.agent.tools import prepare_rfq_draft_tool, search_suppliers_tool
+from app.api.files import _read_bounded_upload
 from app.api.supplier import calculate_quotation_totals
 from app.core.rate_limit import SlidingWindowRateLimiter
 from app.schemas.supplier import QuotationLineInput, SubmitQuotationRequest
@@ -87,3 +90,16 @@ def test_clean_agent_text_removes_markdown_dashes_slashes_and_emojis():
     assert "🏗️" not in cleaned
     assert " / " not in cleaned
     assert not cleaned.startswith("-")
+
+
+def test_bounded_upload_rejects_oversize_early():
+    async def _run():
+        upload = UploadFile(filename="big.bin", file=io.BytesIO(b"A" * 128))
+        with pytest.raises(HTTPException) as exc:
+            await _read_bounded_upload(upload, max_bytes=64)
+        assert exc.value.status_code == 413
+
+        ok_upload = UploadFile(filename="ok.bin", file=io.BytesIO(b"A" * 64))
+        assert len(await _read_bounded_upload(ok_upload, max_bytes=64)) == 64
+
+    asyncio.run(_run())

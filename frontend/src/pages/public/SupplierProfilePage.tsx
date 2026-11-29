@@ -25,6 +25,7 @@ import { Input } from "@/components/ui/Input";
 import { EmptyState, ErrorState, Skeleton } from "@/components/ui/StateBlocks";
 import {
   apiFetch,
+  startSupplierQuoteConversation,
   type ProductSummaryPublic,
   type SupplierDetailPublic,
 } from "@/lib/api";
@@ -44,6 +45,8 @@ export function SupplierProfilePage() {
   const { user } = useAuth();
   const [tab, setTab] = useState<ProfileTab>("overview");
   const [question, setQuestion] = useState("");
+  const [requestingQuote, setRequestingQuote] = useState(false);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
 
   const { data: supplier, isLoading, isError, error, refetch } = useQuery({
     queryKey: ["public", "supplier", slug],
@@ -65,13 +68,22 @@ export function SupplierProfilePage() {
       navigate(`/login?redirect=${encodeURIComponent(`/suppliers/${supplier.slug}`)}`);
       return;
     }
-    const res = await apiFetch<{ conversation_id: string }>("/api/public/conversations", {
-      method: "POST",
-      body: JSON.stringify({
-        initial_message: `Je souhaite préparer une demande de devis auprès de ${supplier.name} (${supplier.city}).`,
-      }),
-    });
-    navigate(`/app/chat/${res.conversation_id}`);
+    setQuoteError(null);
+    setRequestingQuote(true);
+    try {
+      const conversationId = await startSupplierQuoteConversation(
+        supplier.name,
+        supplier.city,
+        "Je souhaite préparer une demande de devis auprès de",
+      );
+      navigate(`/app/chat/${conversationId}`);
+    } catch (err) {
+      setQuoteError(
+        err instanceof Error ? err.message : "Impossible de démarrer la demande de devis.",
+      );
+    } finally {
+      setRequestingQuote(false);
+    }
   };
 
   const handleAsk = (e: FormEvent) => {
@@ -148,21 +160,27 @@ export function SupplierProfilePage() {
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <EditorialPillButton
-                    variant="brand"
-                    label="Demander un devis"
-                    trailingIcon={<MessageSquare className="h-4 w-4" />}
-                    onClick={() => void handleRequestQuote()}
-                  />
-                  {supplier.phone && (
-                    <a
-                      href={`tel:${supplier.phone}`}
-                      className="inline-flex h-[48px] sm:h-[52px] items-center gap-2 rounded-full px-6 text-[14px] font-medium text-[#0C0600] shadow-[inset_0_0_0_1px_rgba(12,6,0,0.22)] transition-colors hover:bg-[#F8F9FA]"
-                    >
-                      <Phone className="h-4 w-4 text-[#EB7215]" />
-                      {supplier.phone}
-                    </a>
+                <div className="flex flex-col items-start md:items-end gap-2">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <EditorialPillButton
+                      variant="brand"
+                      disabled={requestingQuote}
+                      label={requestingQuote ? "Ouverture..." : "Demander un devis"}
+                      trailingIcon={<MessageSquare className="h-4 w-4" />}
+                      onClick={() => void handleRequestQuote()}
+                    />
+                    {supplier.phone && (
+                      <a
+                        href={`tel:${supplier.phone}`}
+                        className="inline-flex h-[48px] sm:h-[52px] items-center gap-2 rounded-full px-6 text-[14px] font-medium text-[#0C0600] shadow-[inset_0_0_0_1px_rgba(12,6,0,0.22)] transition-colors hover:bg-[#F8F9FA]"
+                      >
+                        <Phone className="h-4 w-4 text-[#EB7215]" />
+                        {supplier.phone}
+                      </a>
+                    )}
+                  </div>
+                  {quoteError && (
+                    <p className="text-xs font-medium text-error">{quoteError}</p>
                   )}
                 </div>
               </div>

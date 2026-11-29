@@ -140,6 +140,11 @@ export function BuyerRfqDetailPage() {
     },
   });
 
+  const actionInFlight =
+    acceptMutation.isPending || declineMutation.isPending || cancelMutation.isPending;
+  const actionError =
+    acceptMutation.error ?? declineMutation.error ?? cancelMutation.error ?? null;
+
   return (
     <PublicLayout>
       <ScrollProgressBar />
@@ -208,7 +213,7 @@ export function BuyerRfqDetailPage() {
                   <Button
                     variant="outline"
                     size="sm"
-                    disabled={cancelMutation.isPending}
+                    disabled={actionInFlight}
                     onClick={() => void cancelMutation.mutate()}
                   >
                     Annuler la demande
@@ -216,6 +221,17 @@ export function BuyerRfqDetailPage() {
                 )}
               </div>
             </section>
+
+            {actionError && (
+              <div
+                role="alert"
+                className="rounded-[16px] bg-error/5 px-4 py-3 text-xs font-medium text-error ring-1 ring-error/25"
+              >
+                {actionError instanceof Error
+                  ? actionError.message
+                  : "Impossible d'effectuer cette action."}
+              </div>
+            )}
 
             {/* Requested Items & Invited Suppliers */}
             <div className="grid gap-6 lg:grid-cols-2">
@@ -360,7 +376,7 @@ export function BuyerRfqDetailPage() {
                                       <Button
                                         size="sm"
                                         variant="primary"
-                                        disabled={acceptMutation.isPending}
+                                        disabled={actionInFlight}
                                         onClick={() => void acceptMutation.mutate(q.id)}
                                       >
                                         <Check className="h-3.5 w-3.5" />
@@ -369,7 +385,7 @@ export function BuyerRfqDetailPage() {
                                       <Button
                                         size="sm"
                                         variant="outline"
-                                        disabled={declineMutation.isPending}
+                                        disabled={actionInFlight}
                                         onClick={() => void declineMutation.mutate(q.id)}
                                       >
                                         <X className="h-3.5 w-3.5" />

@@ -241,7 +241,7 @@ def test_supplier_logo_and_product_image_uploads(client):
         headers=atlas_headers,
         json={
             "category_slug": "ciment-beton",
-            "name": "Ciment Image Test",
+            "name": "PhotoUniqueTest Material",
             "unit": "sac 50 kg",
             "min_order_qty": 10,
             "price_confirmed": True,
@@ -255,6 +255,52 @@ def test_supplier_logo_and_product_image_uploads(client):
     assert created.json()["image_url"] == prod_img["url"]
 
     # Public materials endpoint exposes image_url
-    mats = client.get("/api/public/materials?q=Ciment+Image+Test")
+    mats = client.get("/api/public/materials?q=PhotoUniqueTest")
     assert mats.status_code == 200
     assert mats.json()["items"][0]["image_url"] == prod_img["url"]
+
+    # Supplier assistant includes image_url for matched products
+    ask = client.post(
+        f"/api/public/suppliers/{profile['slug']}/ask",
+        json={"question": "Avez-vous PhotoUniqueTest ?"},
+    )
+    assert ask.status_code == 200
+    assert ask.json()["matched_products"][0]["image_url"] == prod_img["url"]
+
+    # Wrong purpose rejected when attaching verification document
+    wrong_doc = client.post(
+        "/api/supplier/documents",
+        headers=atlas_headers,
+        json={"media_file_id": logo_data["id"], "doc_type": "rc"},
+    )
+    assert wrong_doc.status_code == 400
+
+    # Deleting product cleans up its orphaned product_image file
+    prod_id = created.json()["id"]
+    del_prod = client.delete(f"/api/supplier/products/{prod_id}", headers=atlas_headers)
+    assert del_prod.status_code == 204
+    assert client.get(f"/api/files/{prod_img['id']}").status_code == 404
+
+    # Clearing logo cleans up orphaned supplier_logo file
+    clear_logo = client.put(
+        "/api/supplier/profile",
+        headers=atlas_headers,
+        json={
+            "name": profile["name"],
+            "description": profile["description"],
+            "supplier_type": profile["supplier_type"],
+            "city": profile["city"],
+            "region": profile["region"],
+            "address": profile["address"],
+            "phone": profile["phone"],
+            "email": profile["email"],
+            "website": profile["website"],
+            "payment_terms": profile["payment_terms"],
+            "business_hours": profile["business_hours"],
+            "logo_file_id": None,
+            "delivery_zones": profile["delivery_zones"],
+        },
+    )
+    assert clear_logo.status_code == 200
+    assert clear_logo.json()["logo_url"] is None
+    assert client.get(f"/api/files/{logo_data['id']}").status_code == 404

@@ -15,6 +15,25 @@ from app.services.storage import StorageService, get_storage_service
 router = APIRouter(prefix="/api/files", tags=["files"])
 
 
+async def _read_bounded_upload(file: UploadFile, max_bytes: int | None) -> bytes:
+    """Read upload stream in chunks, aborting early with 413 if it exceeds max_bytes."""
+    chunks: list[bytes] = []
+    total = 0
+    chunk_size = 64 * 1024
+    while True:
+        chunk = await file.read(chunk_size)
+        if not chunk:
+            break
+        total += len(chunk)
+        if max_bytes is not None and total > max_bytes:
+            raise HTTPException(
+                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+                detail="Le fichier dépasse la taille maximale autorisée.",
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
 @router.post("/upload", response_model=MediaFileResponse, status_code=status.HTTP_201_CREATED)
 async def upload_file(
     purpose: str = Form(...),
@@ -23,7 +42,8 @@ async def upload_file(
     db: Session = Depends(get_db),
     storage: StorageService = Depends(get_storage_service),
 ):
-    content = await file.read()
+    max_bytes = getattr(storage, "max_bytes", None)
+    content = await _read_bounded_upload(file, max_bytes)
     stored = storage.save(
         purpose=purpose,
         filename=file.filename or "fichier",

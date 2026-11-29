@@ -212,3 +212,17 @@ export interface PublicMetaResponse {
   regions: string[];
   supplier_types: string[];
 }
+
+export async function startSupplierQuoteConversation(
+  supplierName: string,
+  supplierCity: string,
+  promptPrefix = "Je souhaite demander un devis à",
+): Promise<string> {
+  const res = await apiFetch<{ conversation_id: string }>("/api/public/conversations", {
+    method: "POST",
+    body: JSON.stringify({
+      initial_message: `${promptPrefix} ${supplierName} (${supplierCity}).`,
+    }),
+  });
+  return res.conversation_id;
+}

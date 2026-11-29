@@ -212,6 +212,14 @@ export function SupplierProductsPage() {
           />
         )}
 
+        {deleteMutation.isError && (
+          <p role="alert" className="text-xs font-medium text-error">
+            {deleteMutation.error instanceof Error
+              ? deleteMutation.error.message
+              : "Impossible de supprimer le produit."}
+          </p>
+        )}
+
         {!isLoading && filtered.length === 0 && (
           <EmptyState
             title="Aucun produit dans votre catalogue"
@@ -483,6 +491,14 @@ export function SupplierProductsPage() {
                   )}
                   {imageError && <p className="text-xs font-medium text-error">{imageError}</p>}
                 </div>
+
+                {saveMutation.isError && (
+                  <p role="alert" className="text-xs font-medium text-error">
+                    {saveMutation.error instanceof Error
+                      ? saveMutation.error.message
+                      : "Impossible d'enregistrer le produit."}
+                  </p>
+                )}
 
                 <Button
                   type="submit"

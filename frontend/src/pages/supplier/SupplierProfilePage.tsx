@@ -440,6 +440,13 @@ export function SupplierProfilePage() {
                   {savedNotice && (
                     <p className="text-xs font-medium text-success">{savedNotice}</p>
                   )}
+                  {saveMutation.isError && (
+                    <p role="alert" className="text-xs font-medium text-error">
+                      {saveMutation.error instanceof Error
+                        ? saveMutation.error.message
+                        : "Impossible d'enregistrer le profil."}
+                    </p>
+                  )}
 
                   <Button type="submit" variant="primary" disabled={saveMutation.isPending}>
                     <Save className="h-4 w-4" />

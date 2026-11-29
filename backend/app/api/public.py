@@ -19,7 +19,8 @@ from app.models.catalogue import (
     VerificationStatus,
 )
 from app.models.chat import Conversation, Message
-from app.models.identity import MediaFile, User, UserRole
+from app.models.identity import User, UserRole
+from app.services.media import load_media_urls
 from app.schemas.public import (
     CategoryPublic,
     DeliveryZonePublic,
@@ -45,14 +46,6 @@ def _slugify(text: str) -> str:
     normalized = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
     slug = re.sub(r"[^a-zA-Z0-9]+", "-", normalized.lower()).strip("-")
     return slug or "fournisseur"
-
-
-def _load_media_urls(db: Session, file_ids: list[uuid.UUID | None]) -> dict[uuid.UUID, str]:
-    ids = [fid for fid in file_ids if fid is not None]
-    if not ids:
-        return {}
-    rows = db.scalars(select(MediaFile).where(MediaFile.id.in_(ids), MediaFile.is_public.is_(True))).all()
-    return {row.id: row.url for row in rows}
 
 
 def _to_product_summary(product: Product, media_urls: dict[uuid.UUID, str] | None = None) -> ProductSummaryPublic:
@@ -211,7 +204,7 @@ def list_suppliers(
         for p in s.products:
             if p.is_active:
                 media_ids.append(p.image_file_id)
-    media_urls = _load_media_urls(db, media_ids)
+    media_urls = load_media_urls(db, media_ids)
 
     items: list[SupplierSummaryPublic] = []
     for s in suppliers:
@@ -263,7 +256,7 @@ def get_supplier_by_slug(slug: str, db: Session = Depends(get_db)):
         )
 
     active_products = [p for p in supplier.products if p.is_active]
-    media_urls = _load_media_urls(db, [supplier.logo_file_id, *(p.image_file_id for p in active_products)])
+    media_urls = load_media_urls(db, [supplier.logo_file_id, *(p.image_file_id for p in active_products)])
     categories_map: dict[str, Category] = {}
     for p in active_products:
         if p.category and p.category.slug not in categories_map:
@@ -382,9 +375,11 @@ def ask_supplier_assistant(
             "Vous pouvez demander un devis pour confirmer la disponibilité."
         )
 
+    top_matched = matched[:4]
+    media_urls = load_media_urls(db, [p.image_file_id for p in top_matched])
     return SupplierAskResponse(
         answer="\n".join(parts),
-        matched_products=[_to_product_summary(p) for p in matched[:4]],
+        matched_products=[_to_product_summary(p, media_urls) for p in top_matched],
         grounded_only=True,
     )
 
@@ -450,7 +445,7 @@ def list_materials(
         .limit(page_size)
     ).all()
 
-    media_urls = _load_media_urls(db, [p.image_file_id for p in products])
+    media_urls = load_media_urls(db, [p.image_file_id for p in products])
     items = [
         MaterialItemPublic(
             id=p.id,
@@ -523,7 +518,7 @@ def start_public_conversation(
 
 @router.get("/conversations/{conversation_id}")
 def get_public_conversation_preview(
-    conversation_id: str,
+    conversation_id: uuid.UUID,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
