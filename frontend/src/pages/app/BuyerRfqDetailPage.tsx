@@ -10,9 +10,10 @@ import {
 } from "lucide-react";
 import { Link, useParams } from "react-router-dom";
 import { PublicLayout } from "@/components/layout/PublicLayout";
+import { EditorialPillLink } from "@/components/shared/EditorialPrimitives";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { Card, CardContent, CardHeader } from "@/components/ui/Card";
+import { ScrollProgressBar } from "@/components/ui/MotionPrimitives";
 import { EmptyState, ErrorState, Skeleton } from "@/components/ui/StateBlocks";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -141,121 +142,119 @@ export function BuyerRfqDetailPage() {
 
   return (
     <PublicLayout>
-      <div className="relative">
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-44 bg-dashed-grid-fade" />
-        <div className="relative mx-auto max-w-[1163px] px-4 py-8 lg:px-6 space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <Link
-              to="/app/rfqs"
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted hover:text-ink"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-              Retour à mes demandes
-            </Link>
-            {rfq?.conversation_id && (
-              <Link to={`/app/chat/${rfq.conversation_id}`}>
-                <Button variant="outline" size="sm">
-                  Reprendre la conversation IA
-                </Button>
-              </Link>
-            )}
-          </div>
+      <ScrollProgressBar />
 
-          {isLoading && <Skeleton className="h-64 w-full" />}
-          {isError && (
-            <ErrorState
-              message={error instanceof Error ? error.message : "Demande de devis introuvable."}
-              onRetry={() => void refetch()}
+      <div className="ed-wrap py-10 sm:py-14 space-y-8">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Link
+            to="/app/rfqs"
+            className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#64748B] hover:text-[#0C0600]"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Retour à mes demandes
+          </Link>
+          {rfq?.conversation_id && (
+            <EditorialPillLink
+              to={`/app/chat/${rfq.conversation_id}`}
+              variant="outline"
+              compact
+              label="Reprendre la conversation IA"
             />
           )}
+        </div>
 
-          {rfq && (
-            <>
-              {/* RFQ Header Card */}
-              <Card>
-                <CardContent className="p-6 flex flex-col md:flex-row md:items-start justify-between gap-4">
-                  <div className="space-y-2">
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      <span className="font-mono text-xs font-semibold text-[#EB7215] tabular-nums">
-                        {rfq.reference}
-                      </span>
-                      <Badge variant={RFQ_STATUS_META[rfq.status].variant}>
-                        {RFQ_STATUS_META[rfq.status].label}
-                      </Badge>
-                    </div>
-                    <h1 className="font-heading text-2xl font-extrabold tracking-[-0.02em] text-[#0C0600]">
-                      {rfq.title}
-                    </h1>
-                    <div className="flex flex-wrap items-center gap-4 text-xs text-muted">
-                      <span className="inline-flex items-center gap-1.5">
-                        <MapPin className="h-3.5 w-3.5 text-[#EB7215]" />
-                        {rfq.delivery_city}
-                        {rfq.delivery_address ? ` — ${rfq.delivery_address}` : ""}
-                      </span>
-                      <span>
-                        {rfq.delivery_required ? "Livraison requise" : "Retrait sur place"}
-                      </span>
-                      {rfq.deadline_date && (
-                        <span className="inline-flex items-center gap-1">
-                          <Calendar className="h-3.5 w-3.5" />
-                          Échéance : {rfq.deadline_date}
-                        </span>
-                      )}
-                    </div>
+        {isLoading && <Skeleton className="h-64 w-full rounded-[24px]" />}
+        {isError && (
+          <ErrorState
+            message={error instanceof Error ? error.message : "Demande de devis introuvable."}
+            onRetry={() => void refetch()}
+          />
+        )}
+
+        {rfq && (
+          <>
+            {/* RFQ Header */}
+            <section className="rounded-[24px] bg-[#F8F9FA] p-3 ring-1 ring-[rgba(12,6,0,0.08)]">
+              <div className="rounded-[18px] bg-white p-6 sm:p-8 flex flex-col md:flex-row md:items-start justify-between gap-6">
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <span className="font-mono text-xs font-medium text-[#EB7215] tabular-nums">
+                      {rfq.reference}
+                    </span>
+                    <Badge variant={RFQ_STATUS_META[rfq.status].variant}>
+                      {RFQ_STATUS_META[rfq.status].label}
+                    </Badge>
                   </div>
+                  <h1 className="ed-h-m text-[#0C0600]">{rfq.title}</h1>
+                  <div className="flex flex-wrap items-center gap-5 text-[13px] text-[#64748B]">
+                    <span className="inline-flex items-center gap-1.5">
+                      <MapPin className="h-3.5 w-3.5 text-[#EB7215]" />
+                      {rfq.delivery_city}
+                      {rfq.delivery_address ? ` — ${rfq.delivery_address}` : ""}
+                    </span>
+                    <span>
+                      {rfq.delivery_required ? "Livraison requise" : "Retrait sur place"}
+                    </span>
+                    {rfq.deadline_date && (
+                      <span className="inline-flex items-center gap-1.5 font-mono tabular-nums">
+                        <Calendar className="h-3.5 w-3.5" />
+                        Échéance : {rfq.deadline_date}
+                      </span>
+                    )}
+                  </div>
+                </div>
 
-                  {rfq.status !== "accepted" && rfq.status !== "cancelled" && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={cancelMutation.isPending}
-                      onClick={() => void cancelMutation.mutate()}
-                    >
-                      Annuler la demande
-                    </Button>
-                  )}
-                </CardContent>
-              </Card>
+                {rfq.status !== "accepted" && rfq.status !== "cancelled" && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={cancelMutation.isPending}
+                    onClick={() => void cancelMutation.mutate()}
+                  >
+                    Annuler la demande
+                  </Button>
+                )}
+              </div>
+            </section>
 
-              {/* Requested Items & Invited Suppliers */}
-              <div className="grid gap-6 lg:grid-cols-2">
-                <Card>
-                  <CardHeader>
-                    <h2 className="font-heading text-base font-bold text-[#0C0600]">
-                      Matériaux demandés
-                    </h2>
-                  </CardHeader>
-                  <CardContent className="divide-y divide-black/[0.06] text-sm">
+            {/* Requested Items & Invited Suppliers */}
+            <div className="grid gap-6 lg:grid-cols-2">
+              <div className="rounded-[24px] bg-[#F8F9FA] p-3 ring-1 ring-[rgba(12,6,0,0.08)]">
+                <div className="h-full rounded-[18px] bg-white p-6">
+                  <h2 className="text-[18px] font-medium tracking-[-0.02em] text-[#0C0600] pb-4 border-b border-[rgba(12,6,0,0.08)]">
+                    Matériaux demandés
+                  </h2>
+                  <div className="divide-y divide-[rgba(12,6,0,0.07)] pt-3 text-sm">
                     {rfq.items.map((item) => (
                       <div
                         key={item.id}
-                        className="flex items-center justify-between py-2.5 first:pt-0 last:pb-0"
+                        className="flex items-center justify-between py-3 first:pt-1 last:pb-0"
                       >
-                        <span className="font-medium text-ink">{item.product_name}</span>
-                        <span className="tabular-nums font-semibold text-[#0C0600]">
+                        <span className="text-[#0F172A]">{item.product_name}</span>
+                        <span className="font-mono text-[13px] tabular-nums font-medium text-[#0C0600]">
                           {item.quantity} {item.unit}
                         </span>
                       </div>
                     ))}
-                  </CardContent>
-                </Card>
+                  </div>
+                </div>
+              </div>
 
-                <Card>
-                  <CardHeader>
-                    <h2 className="font-heading text-base font-bold text-[#0C0600]">
-                      Fournisseurs sollicités ({rfq.invitations.length})
-                    </h2>
-                  </CardHeader>
-                  <CardContent className="divide-y divide-black/[0.06] text-sm">
+              <div className="rounded-[24px] bg-[#F8F9FA] p-3 ring-1 ring-[rgba(12,6,0,0.08)]">
+                <div className="h-full rounded-[18px] bg-white p-6">
+                  <h2 className="text-[18px] font-medium tracking-[-0.02em] text-[#0C0600] pb-4 border-b border-[rgba(12,6,0,0.08)]">
+                    Fournisseurs sollicités ({rfq.invitations.length})
+                  </h2>
+                  <div className="divide-y divide-[rgba(12,6,0,0.07)] pt-3 text-sm">
                     {rfq.invitations.map((inv) => (
                       <div
                         key={inv.id}
-                        className="flex items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0"
+                        className="flex items-center justify-between gap-2 py-3 first:pt-1 last:pb-0"
                       >
                         <div className="flex items-center gap-1.5">
                           <Link
                             to={`/suppliers/${inv.supplier_slug}`}
-                            className="font-medium text-ink hover:text-[#EB7215]"
+                            className="font-medium text-[#0C0600] hover:text-[#EB7215]"
                           >
                             {inv.supplier_name}
                           </Link>
@@ -268,39 +267,43 @@ export function BuyerRfqDetailPage() {
                         </Badge>
                       </div>
                     ))}
-                  </CardContent>
-                </Card>
+                  </div>
+                </div>
               </div>
+            </div>
 
-              {/* Quotations comparison */}
-              <div className="space-y-4">
-                <h2 className="font-heading text-xl font-bold text-[#0C0600]">
+            {/* Quotations comparison */}
+            <div className="space-y-4">
+              <div className="flex items-baseline justify-between gap-4">
+                <h2 className="ed-h-m text-[#0C0600]">
                   Comparaison des devis reçus ({rfq.quotations.length})
                 </h2>
+              </div>
 
-                {rfq.quotations.length === 0 ? (
-                  <EmptyState
-                    title="En attente de réponses fournisseurs"
-                    description="Les devis soumis par les fournisseurs sollicités apparaîtront ici dès leur réception."
-                  />
-                ) : (
-                  <Card className="overflow-hidden">
+              {rfq.quotations.length === 0 ? (
+                <EmptyState
+                  title="En attente de réponses fournisseurs"
+                  description="Les devis soumis par les fournisseurs sollicités apparaîtront ici dès leur réception."
+                />
+              ) : (
+                <div className="rounded-[24px] bg-[#F8F9FA] p-3 ring-1 ring-[rgba(12,6,0,0.08)]">
+                  <div className="overflow-hidden rounded-[18px] bg-white">
                     <div className="overflow-x-auto">
                       <table className="w-full text-left text-xs">
-                        <thead className="border-b border-black/[0.06] bg-tint text-muted">
+                        <thead className="border-b border-[rgba(12,6,0,0.08)] bg-[#F8F9FA] text-[#64748B]">
                           <tr>
-                            <th className="px-4 py-3 font-semibold">Fournisseur</th>
-                            <th className="px-4 py-3 font-semibold">Référence</th>
-                            <th className="px-4 py-3 font-semibold">Sous-total HT</th>
-                            <th className="px-4 py-3 font-semibold">Livraison</th>
-                            <th className="px-4 py-3 font-semibold">TVA</th>
-                            <th className="px-4 py-3 font-semibold">Total TTC</th>
-                            <th className="px-4 py-3 font-semibold">Délai</th>
-                            <th className="px-4 py-3 font-semibold">Statut</th>
-                            <th className="px-4 py-3 font-semibold text-right">Actions</th>
+                            <th className="px-4 py-3.5 font-medium">Fournisseur</th>
+                            <th className="px-4 py-3.5 font-medium">Référence</th>
+                            <th className="px-4 py-3.5 font-medium">Sous-total HT</th>
+                            <th className="px-4 py-3.5 font-medium">Livraison</th>
+                            <th className="px-4 py-3.5 font-medium">TVA</th>
+                            <th className="px-4 py-3.5 font-medium">Total TTC</th>
+                            <th className="px-4 py-3.5 font-medium">Délai</th>
+                            <th className="px-4 py-3.5 font-medium">Statut</th>
+                            <th className="px-4 py-3.5 font-medium text-right">Actions</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-black/[0.06]">
+                        <tbody className="divide-y divide-[rgba(12,6,0,0.06)]">
                           {rfq.quotations.map((q) => {
                             const meta = QUOTE_STATUS_META[q.status] ?? {
                               label: q.status,
@@ -311,8 +314,11 @@ export function BuyerRfqDetailPage() {
                               rfq.status !== "accepted" &&
                               rfq.status !== "cancelled";
                             return (
-                              <tr key={q.id} className="bg-white hover:bg-tint/50 transition-colors">
-                                <td className="px-4 py-3 font-semibold text-ink">
+                              <tr
+                                key={q.id}
+                                className="bg-white hover:bg-[#F8F9FA]/70 transition-colors"
+                              >
+                                <td className="px-4 py-3.5 font-medium text-[#0C0600]">
                                   <div className="flex items-center gap-1.5">
                                     <span>{q.supplier_name}</span>
                                     {q.supplier_verified && (
@@ -320,22 +326,22 @@ export function BuyerRfqDetailPage() {
                                     )}
                                   </div>
                                 </td>
-                                <td className="px-4 py-3 font-mono tabular-nums text-muted">
+                                <td className="px-4 py-3.5 font-mono tabular-nums text-[#64748B]">
                                   {q.reference}
                                 </td>
-                                <td className="px-4 py-3 tabular-nums">
+                                <td className="px-4 py-3.5 font-mono tabular-nums">
                                   {q.subtotal_ht} {q.currency}
                                 </td>
-                                <td className="px-4 py-3 tabular-nums">
+                                <td className="px-4 py-3.5 font-mono tabular-nums">
                                   {q.delivery_fee} {q.currency}
                                 </td>
-                                <td className="px-4 py-3 tabular-nums">
+                                <td className="px-4 py-3.5 font-mono tabular-nums">
                                   {q.tax_amount} {q.currency} ({q.tax_rate}%)
                                 </td>
-                                <td className="px-4 py-3 font-bold tabular-nums text-[#0C0600]">
+                                <td className="px-4 py-3.5 font-mono font-medium tabular-nums text-[#0C0600]">
                                   {q.total_ttc} {q.currency}
                                 </td>
-                                <td className="px-4 py-3 text-muted">
+                                <td className="px-4 py-3.5 font-mono tabular-nums text-[#64748B]">
                                   {q.delivery_lead_days ? (
                                     <span className="inline-flex items-center gap-1">
                                       <Clock className="h-3 w-3" />
@@ -345,10 +351,10 @@ export function BuyerRfqDetailPage() {
                                     "—"
                                   )}
                                 </td>
-                                <td className="px-4 py-3">
+                                <td className="px-4 py-3.5">
                                   <Badge variant={meta.variant}>{meta.label}</Badge>
                                 </td>
-                                <td className="px-4 py-3 text-right">
+                                <td className="px-4 py-3.5 text-right">
                                   {canDecide ? (
                                     <div className="inline-flex items-center gap-1.5">
                                       <Button
@@ -370,7 +376,7 @@ export function BuyerRfqDetailPage() {
                                       </Button>
                                     </div>
                                   ) : (
-                                    <span className="text-muted">—</span>
+                                    <span className="text-[#64748B]">—</span>
                                   )}
                                 </td>
                               </tr>
@@ -379,12 +385,12 @@ export function BuyerRfqDetailPage() {
                         </tbody>
                       </table>
                     </div>
-                  </Card>
-                )}
-              </div>
-            </>
-          )}
-        </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          </>
+        )}
       </div>
     </PublicLayout>
   );
