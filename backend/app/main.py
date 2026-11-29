@@ -20,9 +20,10 @@ settings = get_settings()
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    upload_root = settings.resolved_upload_dir
-    (upload_root / "public").mkdir(parents=True, exist_ok=True)
-    (upload_root / "private").mkdir(parents=True, exist_ok=True)
+    if settings.storage_backend == "local":
+        upload_root = settings.resolved_upload_dir
+        (upload_root / "public").mkdir(parents=True, exist_ok=True)
+        (upload_root / "private").mkdir(parents=True, exist_ok=True)
     yield
 
 
@@ -59,10 +60,10 @@ async def add_security_headers(request: Request, call_next):
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     return response
 
-# Ensure public uploads directory exists before mounting StaticFiles
-_public_uploads = settings.resolved_upload_dir / "public"
-_public_uploads.mkdir(parents=True, exist_ok=True)
-app.mount("/uploads/public", StaticFiles(directory=str(_public_uploads)), name="public_uploads")
+if settings.storage_backend == "local":
+    _public_uploads = settings.resolved_upload_dir / "public"
+    _public_uploads.mkdir(parents=True, exist_ok=True)
+    app.mount("/uploads/public", StaticFiles(directory=str(_public_uploads)), name="public_uploads")
 
 app.include_router(auth_router)
 app.include_router(files_router)

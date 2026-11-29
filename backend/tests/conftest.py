@@ -1,4 +1,12 @@
+import os
 from pathlib import Path
+
+os.environ["ENVIRONMENT"] = "test"
+os.environ["DATABASE_URL"] = os.environ.get(
+    "TEST_DATABASE_URL",
+    "postgresql+psycopg://batimatch:batimatch@localhost:5432/batimatch",
+)
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import Session

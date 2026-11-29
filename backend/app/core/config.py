@@ -1,8 +1,12 @@
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
+
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 ROOT_DIR = Path(__file__).resolve().parents[3]
+DEV_JWT_DEFAULT = "dev-only-jwt-secret-change-before-production"
 
 
 class Settings(BaseSettings):
@@ -14,19 +18,54 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    environment: Literal["development", "test", "production"] = "development"
     database_url: str = "postgresql+psycopg://batimatch:batimatch@localhost:5432/batimatch"
-    jwt_secret: str = "dev-only-jwt-secret-change-before-production"
+    direct_database_url: str | None = None
+
+    jwt_secret: str = DEV_JWT_DEFAULT
     access_token_expire_minutes: int = 30
     refresh_token_expire_days: int = 14
+    cookie_secure: bool = False
 
+    storage_backend: Literal["local", "r2"] = "local"
     upload_dir: str = "./uploads"
     max_upload_mb: int = 10
+    r2_endpoint_url: str = ""
+    r2_access_key_id: str = ""
+    r2_secret_access_key: str = ""
+    r2_public_bucket: str = ""
+    r2_private_bucket: str = ""
+    r2_public_base_url: str = ""
+
     frontend_url: str = "http://localhost:5173"
     rate_limit_enabled: bool = True
 
     llm_base_url: str = "https://integrate.api.nvidia.com/v1"
     llm_api_key: str = ""
     llm_model: str = "mistralai/mistral-large-4-1t-a52b"
+
+    @model_validator(mode="after")
+    def validate_production_settings(self) -> "Settings":
+        if self.environment != "production":
+            return self
+        if self.jwt_secret == DEV_JWT_DEFAULT or len(self.jwt_secret) < 32:
+            raise ValueError("JWT_SECRET must be a random secret of at least 32 characters in production.")
+        if not self.cookie_secure:
+            raise ValueError("COOKIE_SECURE must be true in production.")
+        if self.frontend_url.startswith("http://localhost"):
+            raise ValueError("FRONTEND_URL must point to your production origin.")
+        if self.storage_backend == "r2":
+            required = (
+                self.r2_endpoint_url,
+                self.r2_access_key_id,
+                self.r2_secret_access_key,
+                self.r2_public_bucket,
+                self.r2_private_bucket,
+                self.r2_public_base_url,
+            )
+            if not all(v.strip() for v in required):
+                raise ValueError("All R2_* variables are required when STORAGE_BACKEND=r2 in production.")
+        return self
 
     @property
     def resolved_upload_dir(self) -> Path:

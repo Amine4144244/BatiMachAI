@@ -8,6 +8,8 @@ from app.agent.orchestrator import clean_agent_text
 from app.agent.tools import prepare_rfq_draft_tool, search_suppliers_tool
 from app.api.files import _read_bounded_upload
 from app.api.supplier import calculate_quotation_totals
+from app.core.config import DEV_JWT_DEFAULT, Settings
+from app.core.database import build_engine_kwargs
 from app.core.rate_limit import SlidingWindowRateLimiter
 from app.schemas.supplier import QuotationLineInput, SubmitQuotationRequest
 from app.services.storage import LocalDiskStorage
@@ -103,3 +105,42 @@ def test_bounded_upload_rejects_oversize_early():
         assert len(await _read_bounded_upload(ok_upload, max_bytes=64)) == 64
 
     asyncio.run(_run())
+
+
+def test_neon_engine_kwargs_and_production_settings_validation():
+    pooled = build_engine_kwargs(
+        "postgresql+psycopg://user:pass@ep-cool-123-pooler.eu-central-1.aws.neon.tech/db?sslmode=require"
+    )
+    assert pooled["connect_args"]["prepare_threshold"] is None
+    assert pooled["connect_args"]["connect_timeout"] == 10
+    assert pooled["pool_recycle"] == 300
+
+    direct = build_engine_kwargs(
+        "postgresql+psycopg://user:pass@ep-cool-123.eu-central-1.aws.neon.tech/db?sslmode=require"
+    )
+    assert "prepare_threshold" not in direct["connect_args"]
+
+    with pytest.raises(ValueError):
+        Settings(
+            _env_file=None,
+            environment="production",
+            jwt_secret=DEV_JWT_DEFAULT,
+            cookie_secure=True,
+            frontend_url="https://batimatch.ma",
+        )
+
+    valid_prod = Settings(
+        _env_file=None,
+        environment="production",
+        jwt_secret="x" * 40,
+        cookie_secure=True,
+        frontend_url="https://batimatch.ma",
+        storage_backend="r2",
+        r2_endpoint_url="https://acct.r2.cloudflarestorage.com",
+        r2_access_key_id="key",
+        r2_secret_access_key="secret",
+        r2_public_bucket="batimatch-public",
+        r2_private_bucket="batimatch-private",
+        r2_public_base_url="https://media.batimatch.ma",
+    )
+    assert valid_prod.environment == "production"

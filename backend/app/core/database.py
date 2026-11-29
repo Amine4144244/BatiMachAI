@@ -6,11 +6,24 @@ from app.core.config import get_settings
 
 settings = get_settings()
 
-engine = create_engine(
-    settings.database_url,
-    pool_pre_ping=True,
-    connect_args={"connect_timeout": 2} if settings.database_url.startswith("postgresql") else {},
-)
+def build_engine_kwargs(database_url: str) -> dict:
+    """Build SQLAlchemy engine kwargs tuned for Neon pooled & direct PostgreSQL URLs."""
+    if not database_url.startswith("postgresql"):
+        return {"pool_pre_ping": True}
+    connect_args: dict[str, object] = {"connect_timeout": 10}
+    if "-pooler" in database_url:
+        # PgBouncer transaction pooling rejects psycopg3 server-side prepared statements.
+        connect_args["prepare_threshold"] = None
+    return {
+        "pool_pre_ping": True,
+        "pool_recycle": 300,
+        "pool_size": 5,
+        "max_overflow": 10,
+        "connect_args": connect_args,
+    }
+
+
+engine = create_engine(settings.database_url, **build_engine_kwargs(settings.database_url))
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
 
 

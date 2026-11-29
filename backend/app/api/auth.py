@@ -42,9 +42,20 @@ def _set_refresh_cookie(response: Response, raw_token: str) -> None:
         key=REFRESH_COOKIE_NAME,
         value=raw_token,
         httponly=True,
+        secure=settings.cookie_secure,
         samesite="lax",
         max_age=settings.refresh_token_expire_days * 24 * 60 * 60,
         path="/api/auth",
+    )
+
+
+def _delete_auth_cookie(response: Response, key: str, path: str) -> None:
+    settings = get_settings()
+    response.delete_cookie(
+        key=key,
+        path=path,
+        secure=settings.cookie_secure,
+        samesite="lax",
     )
 
 
@@ -90,11 +101,13 @@ def claim_guest_conversations(
 
 @router.post("/guest", response_model=GuestSessionResponse)
 def ensure_guest_session(request: Request, response: Response):
+    settings = get_settings()
     guest_id = get_guest_session_id(request) or generate_guest_session_id()
     response.set_cookie(
         key=GUEST_COOKIE_NAME,
         value=guest_id,
         httponly=True,
+        secure=settings.cookie_secure,
         samesite="lax",
         max_age=30 * 24 * 60 * 60,
         path="/",
@@ -140,7 +153,7 @@ def register(
     db.refresh(user)
 
     if guest_id:
-        response.delete_cookie(key=GUEST_COOKIE_NAME, path="/")
+        _delete_auth_cookie(response, GUEST_COOKIE_NAME, "/")
 
     return AuthResponse(
         access_token=access_token,
@@ -181,7 +194,7 @@ def login(
     db.refresh(user)
 
     if guest_id:
-        response.delete_cookie(key=GUEST_COOKIE_NAME, path="/")
+        _delete_auth_cookie(response, GUEST_COOKIE_NAME, "/")
 
     return AuthResponse(
         access_token=access_token,
@@ -250,7 +263,7 @@ def logout(
         if session and session.revoked_at is None:
             session.revoked_at = datetime.now(timezone.utc)
             db.commit()
-    response.delete_cookie(key=REFRESH_COOKIE_NAME, path="/api/auth")
+    _delete_auth_cookie(response, REFRESH_COOKIE_NAME, "/api/auth")
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 

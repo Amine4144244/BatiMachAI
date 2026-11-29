@@ -1,7 +1,7 @@
 import uuid
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
-from fastapi.responses import FileResponse
+from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -52,7 +52,7 @@ async def upload_file(
     )
 
     file_id = uuid.uuid4()
-    url = f"/uploads/{stored.storage_key}" if stored.is_public else f"/api/files/{file_id}"
+    url = storage.public_url(stored.storage_key) if stored.is_public else f"/api/files/{file_id}"
 
     media = MediaFile(
         id=file_id,
@@ -105,14 +105,11 @@ def download_file(
         status_code = status.HTTP_401_UNAUTHORIZED if not current_user else status.HTTP_403_FORBIDDEN
         raise HTTPException(status_code=status_code, detail="Accès refusé à ce fichier.")
 
-    path = storage.resolve_path(media.storage_key)
-    if not path.exists():
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Fichier absent du disque.")
-
-    return FileResponse(
-        path=path,
+    stream = storage.open_stream(media.storage_key)
+    return StreamingResponse(
+        stream,
         media_type=media.mime_type,
-        filename=media.original_filename,
+        headers={"Content-Disposition": f'inline; filename="{media.original_filename}"'},
     )
 
 
