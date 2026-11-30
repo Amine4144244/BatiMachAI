@@ -11,6 +11,7 @@ from app.api.supplier import calculate_quotation_totals
 from app.core.config import DEV_JWT_DEFAULT, Settings
 from app.core.database import build_engine_kwargs
 from app.core.rate_limit import SlidingWindowRateLimiter
+from app.core.security import verify_neon_auth_token, verify_password
 from app.schemas.supplier import QuotationLineInput, SubmitQuotationRequest
 from app.services.storage import LocalDiskStorage
 
@@ -144,3 +145,54 @@ def test_neon_engine_kwargs_and_production_settings_validation():
         r2_public_base_url="https://media.batimatch.ma",
     )
     assert valid_prod.environment == "production"
+
+
+def test_verify_password_rejects_none_and_neon_jwt_eddsa_verification(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace
+    import jwt
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    assert verify_password("any-password", None) is False
+
+    private_key = Ed25519PrivateKey.generate()
+    public_key = private_key.public_key()
+    neon_url = "https://ep-test.neonauth.us-east-1.aws.neon.tech/neondb/auth"
+
+    class _FakeJWKS:
+        def get_signing_key_from_jwt(self, _token: str):
+            return SimpleNamespace(key=public_key)
+
+    monkeypatch.setattr("app.core.security.get_settings", lambda: Settings(_env_file=None, neon_auth_url=neon_url))
+    monkeypatch.setattr("app.core.security._get_neon_jwks_client", lambda _url: _FakeJWKS())
+
+    now = datetime.now(timezone.utc)
+    good_token = jwt.encode(
+        {
+            "sub": "neon-user-123",
+            "email": "google@example.ma",
+            "email_verified": True,
+            "name": "Sara",
+            "iss": neon_url,
+            "iat": now,
+            "exp": now + timedelta(minutes=5),
+        },
+        private_key,
+        algorithm="EdDSA",
+    )
+    claims = verify_neon_auth_token(good_token)
+    assert claims["sub"] == "neon-user-123"
+    assert claims["email"] == "google@example.ma"
+
+    bad_iss_token = jwt.encode(
+        {
+            "sub": "neon-user-123",
+            "email": "google@example.ma",
+            "iss": "https://evil.example.com/auth",
+            "exp": now + timedelta(minutes=5),
+        },
+        private_key,
+        algorithm="EdDSA",
+    )
+    with pytest.raises(jwt.InvalidIssuerError):
+        verify_neon_auth_token(bad_iss_token)

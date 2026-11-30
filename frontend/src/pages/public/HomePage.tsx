@@ -32,6 +32,7 @@ import {
   type PublicMetaResponse,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import { PENDING_AI_PROMPT_KEY } from "@/lib/neonAuth";
 
 const QUICK_PROMPTS = [
   "500 sacs de ciment CPJ 45 à Casablanca",
@@ -714,6 +715,11 @@ export function HomePage() {
         open={authModalOpen}
         title="Inscription ou connexion requise"
         subtitle="Créez un compte gratuit ou connectez-vous pour lancer votre recherche avec l'assistant IA."
+        onBeforeOAuth={() => {
+          if (prompt.trim().length >= 2) {
+            sessionStorage.setItem(PENDING_AI_PROMPT_KEY, prompt.trim());
+          }
+        }}
         onClose={() => setAuthModalOpen(false)}
         onAuthenticated={async () => {
           setAuthModalOpen(false);

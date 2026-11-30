@@ -132,3 +132,77 @@ def test_guest_conversations_claimed_on_login(client, db_session):
     db_session.refresh(conv)
     assert str(conv.user_id) == body["user"]["id"]
     assert conv.guest_session_id is None
+
+
+def test_neon_google_auth_exchange_guards_and_passwordless_user(client, monkeypatch, db_session):
+    from sqlalchemy import select
+    from app.core.config import Settings
+
+    monkeypatch.setattr(
+        "app.api.auth.get_settings",
+        lambda: Settings(_env_file=None, neon_auth_url="https://neon-auth.example.com/neondb/auth"),
+    )
+
+    claims_by_token = {
+        "unverified-tok": {
+            "sub": "sub-unverified",
+            "email": "unverified@example.ma",
+            "email_verified": False,
+        },
+        "new-google-tok": {
+            "sub": f"sub-{uuid.uuid4().hex}",
+            "email": f"google_{uuid.uuid4().hex[:8]}@example.ma",
+            "emailVerified": True,
+            "name": "Salma BTP",
+        },
+        "admin-tok": {
+            "sub": "sub-admin-attempt",
+            "email": "admin@batimatch.ma",
+            "email_verified": True,
+            "name": "Admin",
+        },
+        "buyer-link-tok": {
+            "sub": f"sub-buyer-{uuid.uuid4().hex}",
+            "email": "buyer@batimatch.ma",
+            "email_verified": True,
+            "name": "Buyer",
+        },
+        "buyer-conflict-tok": {
+            "sub": f"sub-other-{uuid.uuid4().hex}",
+            "email": "buyer@batimatch.ma",
+            "email_verified": True,
+            "name": "Attacker",
+        },
+    }
+    monkeypatch.setattr("app.api.auth.verify_neon_auth_token", lambda tok: claims_by_token[tok])
+
+    # Unverified Google email rejected
+    assert client.post("/api/auth/neon", json={"token": "unverified-tok"}).status_code == 403
+
+    # New verified Google user -> passwordless buyer account
+    created = client.post("/api/auth/neon", json={"token": "new-google-tok"})
+    assert created.status_code == 200
+    body = created.json()
+    assert body["user"]["role"] == "buyer"
+    assert body["user"]["email_verified"] is True
+
+    created_user = db_session.scalar(select(User).where(User.email == body["user"]["email"]))
+    assert created_user is not None
+    assert created_user.password_hash is None
+    assert created_user.auth_provider == "neon_google"
+
+    # Passwordless account cannot log in with password
+    assert (
+        client.post(
+            "/api/auth/login",
+            json={"email": body["user"]["email"], "password": "anything"},
+        ).status_code
+        == 401
+    )
+
+    # Admin accounts cannot sign in via external Google OAuth
+    assert client.post("/api/auth/neon", json={"token": "admin-tok"}).status_code == 403
+
+    # Existing buyer links once and rejects conflicting external subject
+    assert client.post("/api/auth/neon", json={"token": "buyer-link-tok"}).status_code == 200
+    assert client.post("/api/auth/neon", json={"token": "buyer-conflict-tok"}).status_code == 409

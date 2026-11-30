@@ -1,6 +1,7 @@
 import uuid
 from datetime import datetime, timedelta, timezone
 
+import jwt
 from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
@@ -20,6 +21,7 @@ from app.core.security import (
     generate_refresh_token,
     hash_password,
     hash_token,
+    verify_neon_auth_token,
     verify_password,
 )
 from app.models.chat import Conversation
@@ -28,6 +30,7 @@ from app.schemas.auth import (
     AuthResponse,
     GuestSessionResponse,
     LoginRequest,
+    NeonAuthExchangeRequest,
     RefreshRequest,
     RegisterRequest,
     UserResponse,
@@ -265,6 +268,104 @@ def logout(
             db.commit()
     _delete_auth_cookie(response, REFRESH_COOKIE_NAME, "/api/auth")
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/neon",
+    response_model=AuthResponse,
+    dependencies=[Depends(enforce_rate_limit("auth_oauth", max_requests=20, window_seconds=60))],
+)
+def exchange_neon_auth(
+    payload: NeonAuthExchangeRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    """Exchange a verified Neon Auth (Better Auth) JWT for a BatiMatch session."""
+    if not get_settings().neon_auth_url.strip():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Authentification Google (Neon Auth) non configurée.",
+        )
+
+    try:
+        claims = verify_neon_auth_token(payload.token)
+    except (jwt.PyJWTError, ValueError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Jeton Neon Auth invalide ou expiré.",
+        ) from exc
+
+    is_email_verified = (
+        claims.get("emailVerified") is True or claims.get("email_verified") is True
+    )
+    if not is_email_verified:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Votre adresse e-mail Google doit être vérifiée.",
+        )
+    if claims.get("banned") is True:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Ce compte est suspendu.",
+        )
+
+    neon_sub = str(claims["sub"]).strip()
+    normalized_email = str(claims["email"]).strip().lower()
+    display_name = str(claims.get("name") or normalized_email.split("@")[0]).strip()[:150] or "Utilisateur"
+
+    user = db.scalar(select(User).where(User.external_auth_id == neon_sub))
+    if not user:
+        user = db.scalar(select(User).where(User.email == normalized_email))
+        if user:
+            if user.external_auth_id and user.external_auth_id != neon_sub:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Ce compte est déjà lié à un autre identifiant externe.",
+                )
+            if user.role != UserRole.ADMIN:
+                user.external_auth_id = neon_sub
+                user.email_verified = True
+        else:
+            user = User(
+                email=normalized_email,
+                password_hash=None,
+                auth_provider="neon_google",
+                external_auth_id=neon_sub,
+                full_name=display_name,
+                role=UserRole.BUYER,
+                email_verified=True,
+            )
+            db.add(user)
+            db.flush()
+
+    if user.role == UserRole.ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Les comptes administrateurs doivent se connecter par mot de passe.",
+        )
+
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Ce compte est désactivé.",
+        )
+
+    guest_id = get_guest_session_id(request)
+    claimed = claim_guest_conversations(db, guest_id, user.id)
+    access_token, raw_refresh = _issue_session_tokens(db, user, request, response)
+    db.commit()
+    db.refresh(user)
+
+    if guest_id:
+        _delete_auth_cookie(response, GUEST_COOKIE_NAME, "/")
+
+    return AuthResponse(
+        access_token=access_token,
+        refresh_token=raw_refresh,
+        claimed_conversations=claimed,
+        user=UserResponse.model_validate(user),
+    )
 
 
 @router.get("/me", response_model=UserResponse)

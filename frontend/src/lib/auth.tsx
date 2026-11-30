@@ -14,6 +14,7 @@ import {
   setStoredAccessToken,
   type UserProfile,
 } from "./api";
+import { signOutNeonAuth } from "./neonAuth";
 
 interface AuthContextValue {
   user: UserProfile | null;
@@ -94,6 +95,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         body: JSON.stringify({}),
       });
     } finally {
+      await signOutNeonAuth();
       setStoredAccessToken(null);
       setUser(null);
     }

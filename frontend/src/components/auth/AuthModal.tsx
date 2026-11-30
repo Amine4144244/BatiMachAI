@@ -2,6 +2,7 @@ import { X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState, type FormEvent } from "react";
 import RubberSegment from "@/components/RubberSegment";
+import { GoogleAuthButton } from "@/components/auth/GoogleAuthButton";
 import { useAuth } from "@/lib/auth";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -11,6 +12,7 @@ interface AuthModalProps {
   open: boolean;
   title?: string;
   subtitle?: string;
+  onBeforeOAuth?: () => void;
   onClose: () => void;
   onAuthenticated: () => void | Promise<void>;
 }
@@ -19,6 +21,7 @@ export function AuthModal({
   open,
   title = "Connexion requise pour envoyer votre demande de devis",
   subtitle = "Vos échanges et votre sélection de fournisseurs sont conservés.",
+  onBeforeOAuth,
   onClose,
   onAuthenticated,
 }: AuthModalProps) {
@@ -87,6 +90,14 @@ export function AuthModal({
               >
                 <X className="h-4 w-4" />
               </button>
+            </div>
+
+            <div className="mt-4">
+              <GoogleAuthButton
+                redirectTo={window.location.pathname + window.location.search}
+                onBeforeRedirect={onBeforeOAuth}
+                onError={setError}
+              />
             </div>
 
             <div className="mt-4">

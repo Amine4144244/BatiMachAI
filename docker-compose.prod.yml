@@ -20,6 +20,7 @@ services:
       R2_PRIVATE_BUCKET: ${R2_PRIVATE_BUCKET:-batimatch-private}
       R2_PUBLIC_BASE_URL: ${R2_PUBLIC_BASE_URL}
       FRONTEND_URL: ${FRONTEND_URL}
+      NEON_AUTH_URL: ${NEON_AUTH_URL:-}
       LLM_BASE_URL: ${LLM_BASE_URL:-https://integrate.api.nvidia.com/v1}
       LLM_API_KEY: ${LLM_API_KEY}
       LLM_MODEL: ${LLM_MODEL:-mistralai/mistral-large-4-1t-a52b}
@@ -39,6 +40,8 @@ services:
   frontend:
     build:
       context: ./frontend
+      args:
+        VITE_NEON_AUTH_URL: ${VITE_NEON_AUTH_URL:-}
     restart: unless-stopped
     depends_on:
       backend:

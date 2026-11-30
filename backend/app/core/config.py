@@ -39,6 +39,7 @@ class Settings(BaseSettings):
 
     frontend_url: str = "http://localhost:5173"
     rate_limit_enabled: bool = True
+    neon_auth_url: str = ""
 
     llm_base_url: str = "https://integrate.api.nvidia.com/v1"
     llm_api_key: str = ""

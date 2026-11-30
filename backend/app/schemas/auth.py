@@ -22,6 +22,10 @@ class RefreshRequest(BaseModel):
     refresh_token: str | None = None
 
 
+class NeonAuthExchangeRequest(BaseModel):
+    token: str = Field(min_length=16, max_length=8192)
+
+
 class UserResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

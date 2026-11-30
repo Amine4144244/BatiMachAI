@@ -2,10 +2,12 @@ import { Building2, ShieldCheck } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import RubberSegment from "@/components/RubberSegment";
+import { GoogleAuthButton } from "@/components/auth/GoogleAuthButton";
 import { StageVideo } from "@/components/shared/EditorialPrimitives";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { useAuth } from "@/lib/auth";
+import { sanitizeInternalRedirect } from "@/lib/neonAuth";
 
 export function LoginPage() {
   const [mode, setMode] = useState<"login" | "register">("login");
@@ -19,11 +21,7 @@ export function LoginPage() {
   const { login, register } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const rawRedirect = searchParams.get("redirect");
-  const redirectParam =
-    rawRedirect && rawRedirect.startsWith("/") && !rawRedirect.startsWith("//")
-      ? rawRedirect
-      : null;
+  const redirectParam = sanitizeInternalRedirect(searchParams.get("redirect"));
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -80,6 +78,10 @@ export function LoginPage() {
               </p>
 
               <div className="mt-5">
+                <GoogleAuthButton redirectTo={redirectParam} onError={setError} />
+              </div>
+
+              <div className="mt-4">
                 <RubberSegment
                   items={[
                     { value: "login", label: "Connexion" },

@@ -10,6 +10,7 @@ import { MaterialsPage } from "@/pages/public/MaterialsPage";
 import { SupplierProfilePage as PublicSupplierProfilePage } from "@/pages/public/SupplierProfilePage";
 import { SuppliersPage } from "@/pages/public/SuppliersPage";
 import { BecomeSupplierPage } from "@/pages/public/BecomeSupplierPage";
+import { AuthCallbackPage } from "@/pages/public/AuthCallbackPage";
 
 const ChatWorkspacePage = lazy(() =>
   import("@/pages/app/ChatWorkspacePage").then((m) => ({ default: m.ChatWorkspacePage })),
@@ -104,6 +105,7 @@ export function App() {
           <Route path="/how-it-works" element={<HowItWorksPage />} />
           <Route path="/become-a-supplier" element={<BecomeSupplierPage />} />
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/auth/callback" element={<AuthCallbackPage />} />
           <Route path="/app/chat" element={<ChatWorkspacePage />} />
           <Route path="/app/chat/:conversationId" element={<ChatWorkspacePage />} />
           <Route path="/app/rfqs" element={<BuyerRfqsPage />} />

@@ -3,6 +3,8 @@ import hmac
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
+from urllib.parse import urlparse
 
 import jwt
 from argon2 import PasswordHasher
@@ -19,8 +21,10 @@ def hash_password(password: str) -> str:
     return _password_hasher.hash(password)
 
 
-def verify_password(plain_password: str, stored_hash: str) -> bool:
+def verify_password(plain_password: str, stored_hash: str | None) -> bool:
     """Verify a password against Argon2id or legacy PBKDF2-SHA256 hashes."""
+    if not stored_hash:
+        return False
     if stored_hash.startswith("pbkdf2_sha256$"):
         parts = stored_hash.split("$")
         if len(parts) != 4:
@@ -75,3 +79,35 @@ def hash_token(raw_token: str) -> str:
 
 def generate_guest_session_id() -> str:
     return f"guest_{secrets.token_urlsafe(24)}"
+
+
+@lru_cache(maxsize=4)
+def _get_neon_jwks_client(jwks_url: str) -> jwt.PyJWKClient:
+    return jwt.PyJWKClient(jwks_url, cache_keys=True, lifespan=3600)
+
+
+def verify_neon_auth_token(token: str) -> dict:
+    """Validate a Neon Auth (Better Auth) JWT against its public JWKS endpoint."""
+    settings = get_settings()
+    base_url = settings.neon_auth_url.strip().rstrip("/")
+    if not base_url:
+        raise ValueError("NEON_AUTH_URL is not configured.")
+
+    jwks_url = f"{base_url}/.well-known/jwks.json"
+    client = _get_neon_jwks_client(jwks_url)
+    signing_key = client.get_signing_key_from_jwt(token)
+    payload = jwt.decode(
+        token,
+        signing_key.key,
+        algorithms=["EdDSA", "RS256", "ES256"],
+        options={"verify_aud": False},
+    )
+
+    iss = payload.get("iss")
+    if isinstance(iss, str) and iss.startswith("http"):
+        if urlparse(iss).netloc != urlparse(base_url).netloc:
+            raise jwt.InvalidIssuerError("Neon Auth JWT issuer host mismatch")
+
+    if not payload.get("sub") or not payload.get("email"):
+        raise jwt.InvalidTokenError("Neon Auth JWT missing required claims")
+    return payload
