@@ -1,10 +1,12 @@
-"""Transactional email abstraction supporting console logging (dev/test) and Resend HTTP API."""
+"""Transactional email abstraction supporting console logging, Resend HTTP API, and SMTP."""
 
 from __future__ import annotations
 
 import html
 import logging
+import smtplib
 from abc import ABC, abstractmethod
+from email.message import EmailMessage
 
 import httpx
 
@@ -146,11 +148,80 @@ class ResendEmailService(EmailService):
             )
 
 
+class SmtpEmailService(EmailService):
+    """SMTP email adapter (e.g., Gmail smtp.gmail.com:587 with an App Password)."""
+
+    def __init__(
+        self,
+        *,
+        host: str,
+        port: int,
+        username: str,
+        password: str,
+        from_email: str,
+        use_tls: bool = True,
+    ) -> None:
+        self.host = host
+        self.port = port
+        self.username = username
+        self.password = password
+        self.from_email = from_email
+        self.use_tls = use_tls
+
+    def send_verification_otp(
+        self,
+        *,
+        to_email: str,
+        full_name: str,
+        code: str,
+        expires_minutes: int,
+    ) -> None:
+        subject, text_body, html_body = _render_verification_bodies(
+            full_name=full_name,
+            code=code,
+            expires_minutes=expires_minutes,
+        )
+        msg = EmailMessage()
+        msg["Subject"] = subject
+        msg["From"] = self.from_email
+        msg["To"] = to_email
+        msg.set_content(text_body)
+        msg.add_alternative(html_body, subtype="html")
+
+        try:
+            if self.port == 465:
+                with smtplib.SMTP_SSL(self.host, self.port, timeout=15) as server:
+                    if self.username and self.password:
+                        server.login(self.username, self.password)
+                    server.send_message(msg)
+            else:
+                with smtplib.SMTP(self.host, self.port, timeout=15) as server:
+                    server.ehlo()
+                    if self.use_tls:
+                        server.starttls()
+                        server.ehlo()
+                    if self.username and self.password:
+                        server.login(self.username, self.password)
+                    server.send_message(msg)
+        except (smtplib.SMTPException, OSError) as exc:
+            logger.error("SMTP send failed for %s via %s:%s: %s", to_email, self.host, self.port, exc)
+            raise RuntimeError(f"Échec SMTP : {exc}") from exc
+
+
 def get_email_service() -> EmailService:
     settings = get_settings()
     if settings.email_backend == "resend":
         return ResendEmailService(
             api_key=settings.resend_api_key,
             from_email=settings.email_from,
+        )
+    if settings.email_backend == "smtp":
+        return SmtpEmailService(
+            host=settings.smtp_host,
+            port=settings.smtp_port,
+            username=settings.smtp_username,
+            password=settings.smtp_password,
+            from_email=settings.email_from.strip() or settings.smtp_username.strip(),
+            use_tls=settings.smtp_use_tls,
         )
     return ConsoleEmailService()

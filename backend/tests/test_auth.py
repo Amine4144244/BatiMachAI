@@ -471,3 +471,69 @@ def test_resend_email_service_sends_http_request(monkeypatch):
             code="123456",
             expires_minutes=15,
         )
+
+
+def test_smtp_email_service_sends_message(monkeypatch):
+    import smtplib
+    import pytest
+    from app.services.email import SmtpEmailService
+
+    events: list[tuple] = []
+
+    class _FakeSMTP:
+        def __init__(self, host: str, port: int, timeout: int = 15):
+            events.append(("init", host, port))
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def ehlo(self):
+            events.append(("ehlo",))
+
+        def starttls(self):
+            events.append(("starttls",))
+
+        def login(self, user: str, pwd: str):
+            events.append(("login", user, pwd))
+
+        def send_message(self, msg):
+            events.append(("send", msg["From"], msg["To"], msg["Subject"]))
+
+    monkeypatch.setattr("app.services.email.smtplib.SMTP", _FakeSMTP)
+    svc = SmtpEmailService(
+        host="smtp.gmail.com",
+        port=587,
+        username="app@gmail.com",
+        password="app-password",
+        from_email="BatiMatch AI <app@gmail.com>",
+        use_tls=True,
+    )
+    svc.send_verification_otp(
+        to_email="buyer@example.ma",
+        full_name="Youssef",
+        code="654321",
+        expires_minutes=15,
+    )
+    assert ("init", "smtp.gmail.com", 587) in events
+    assert ("starttls",) in events
+    assert ("login", "app@gmail.com", "app-password") in events
+    send_ev = [e for e in events if e[0] == "send"][0]
+    assert send_ev[1] == "BatiMatch AI <app@gmail.com>"
+    assert send_ev[2] == "buyer@example.ma"
+    assert "654321" in send_ev[3]
+
+    class _FailSMTP(_FakeSMTP):
+        def send_message(self, msg):
+            raise smtplib.SMTPAuthenticationError(535, b"Bad credentials")
+
+    monkeypatch.setattr("app.services.email.smtplib.SMTP", _FailSMTP)
+    with pytest.raises(RuntimeError):
+        svc.send_verification_otp(
+            to_email="buyer@example.ma",
+            full_name="Youssef",
+            code="654321",
+            expires_minutes=15,
+        )

@@ -41,9 +41,14 @@ class Settings(BaseSettings):
     rate_limit_enabled: bool = True
     neon_auth_url: str = ""
 
-    email_backend: Literal["console", "resend"] = "console"
+    email_backend: Literal["console", "resend", "smtp"] = "console"
     resend_api_key: str = ""
     email_from: str = "BatiMatch AI <no-reply@batimatch.ma>"
+    smtp_host: str = "smtp.gmail.com"
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_use_tls: bool = True
     email_verification_expire_minutes: int = 15
     email_verification_max_attempts: int = 5
 
@@ -75,6 +80,9 @@ class Settings(BaseSettings):
         if self.email_backend == "resend":
             if not self.resend_api_key.strip() or not self.email_from.strip():
                 raise ValueError("RESEND_API_KEY and EMAIL_FROM are required when EMAIL_BACKEND=resend in production.")
+        if self.email_backend == "smtp":
+            if not self.smtp_host.strip() or not self.smtp_username.strip() or not self.smtp_password.strip():
+                raise ValueError("SMTP_HOST, SMTP_USERNAME, and SMTP_PASSWORD are required when EMAIL_BACKEND=smtp in production.")
         return self
 
     @property
