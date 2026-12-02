@@ -2,6 +2,7 @@ import { Building2, ShieldCheck } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import RubberSegment from "@/components/RubberSegment";
+import { EmailVerificationOtpForm } from "@/components/auth/EmailVerificationOtpForm";
 import { GoogleAuthButton } from "@/components/auth/GoogleAuthButton";
 import { StageVideo } from "@/components/shared/EditorialPrimitives";
 import { Button } from "@/components/ui/Button";
@@ -17,6 +18,7 @@ export function LoginPage() {
   const [city, setCity] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [pendingVerifyTarget, setPendingVerifyTarget] = useState<string | null>(null);
 
   const { login, register } = useAuth();
   const navigate = useNavigate();
@@ -36,15 +38,20 @@ export function LoginPage() {
         } else if (!redirectParam && res.user.role === "supplier") {
           target = "/supplier/dashboard";
         }
+        navigate(target);
       } else {
-        await register({
+        const res = await register({
           email,
           password,
           full_name: fullName,
           city: city || undefined,
         });
+        if (!res.user.email_verified) {
+          setPendingVerifyTarget(target);
+        } else {
+          navigate(target);
+        }
       }
-      navigate(target);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Échec de l'authentification.");
     } finally {
@@ -71,106 +78,126 @@ export function LoginPage() {
           <div className="rounded-[24px] bg-[#F8F9FA] p-2.5 ring-1 ring-[rgba(12,6,0,0.08)]">
             <div className="rounded-[18px] bg-white p-6 sm:p-8">
               <h1 className="text-[28px] font-normal tracking-[-0.03em] text-[#0C0600]">
-                {mode === "login" ? "Connexion" : "Créer un compte"}
+                {pendingVerifyTarget
+                  ? "Vérification e-mail"
+                  : mode === "login"
+                    ? "Connexion"
+                    : "Créer un compte"}
               </h1>
               <p className="mt-1.5 text-[14px] text-[#64748B]">
-                Accédez à l&apos;assistant IA BatiMatch et à vos demandes de devis.
+                {pendingVerifyTarget
+                  ? "Saisissez le code à 6 chiffres pour activer l'assistant IA et vos demandes de devis."
+                  : "Accédez à l'assistant IA BatiMatch et à vos demandes de devis."}
               </p>
 
-              <div className="mt-5">
-                <GoogleAuthButton redirectTo={redirectParam} onError={setError} />
-              </div>
+              {pendingVerifyTarget ? (
+                <div className="mt-5">
+                  <EmailVerificationOtpForm
+                    email={email}
+                    submitLabel="Valider mon adresse e-mail"
+                    secondaryLabel="Continuer sans vérifier"
+                    onVerified={() => navigate(pendingVerifyTarget)}
+                    onSecondary={() => navigate(pendingVerifyTarget)}
+                  />
+                </div>
+              ) : (
+                <>
+                  <div className="mt-5">
+                    <GoogleAuthButton redirectTo={redirectParam} onError={setError} />
+                  </div>
 
-              <div className="mt-4">
-                <RubberSegment
-                  items={[
-                    { value: "login", label: "Connexion" },
-                    { value: "register", label: "Créer un compte" },
-                  ]}
-                  value={mode}
-                  onChange={(val) => {
-                    setMode(val as "login" | "register");
-                    setError(null);
-                  }}
-                  trackColor="#F8F9FA"
-                  thumbColor="#FFFFFF"
-                  textColor="#64748B"
-                  activeTextColor="#0C0600"
-                  size="md"
-                  radius={999}
-                  inset={3}
-                  className="w-full ring-1 ring-[rgba(12,6,0,0.08)]"
-                  aria-label="Mode d'authentification"
-                />
-              </div>
+                  <div className="mt-4">
+                    <RubberSegment
+                      items={[
+                        { value: "login", label: "Connexion" },
+                        { value: "register", label: "Créer un compte" },
+                      ]}
+                      value={mode}
+                      onChange={(val) => {
+                        setMode(val as "login" | "register");
+                        setError(null);
+                      }}
+                      trackColor="#F8F9FA"
+                      thumbColor="#FFFFFF"
+                      textColor="#64748B"
+                      activeTextColor="#0C0600"
+                      size="md"
+                      radius={999}
+                      inset={3}
+                      className="w-full ring-1 ring-[rgba(12,6,0,0.08)]"
+                      aria-label="Mode d'authentification"
+                    />
+                  </div>
 
-              <form onSubmit={(e) => void handleSubmit(e)} className="mt-5 space-y-3.5">
-                {mode === "register" && (
-                  <>
+                  <form onSubmit={(e) => void handleSubmit(e)} className="mt-5 space-y-3.5">
+                    {mode === "register" && (
+                      <>
+                        <div>
+                          <label className="block text-xs font-medium text-[#0C0600] mb-1">
+                            Nom complet *
+                          </label>
+                          <Input
+                            required
+                            value={fullName}
+                            onChange={(e) => setFullName(e.target.value)}
+                            placeholder="Ex. Youssef El Amrani"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-medium text-[#0C0600] mb-1">
+                            Ville
+                          </label>
+                          <Input
+                            value={city}
+                            onChange={(e) => setCity(e.target.value)}
+                            placeholder="Casablanca"
+                          />
+                        </div>
+                      </>
+                    )}
+
                     <div>
-                      <label className="block text-xs font-medium text-[#0C0600] mb-1">
-                        Nom complet *
-                      </label>
+                      <label className="block text-xs font-medium text-[#0C0600] mb-1">E-mail *</label>
                       <Input
+                        type="email"
                         required
-                        value={fullName}
-                        onChange={(e) => setFullName(e.target.value)}
-                        placeholder="Ex. Youssef El Amrani"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        placeholder="nom@exemple.ma"
                       />
                     </div>
+
                     <div>
                       <label className="block text-xs font-medium text-[#0C0600] mb-1">
-                        Ville
+                        Mot de passe *
                       </label>
                       <Input
-                        value={city}
-                        onChange={(e) => setCity(e.target.value)}
-                        placeholder="Casablanca"
+                        type="password"
+                        required
+                        minLength={mode === "register" ? 8 : 1}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
                       />
                     </div>
-                  </>
-                )}
 
-                <div>
-                  <label className="block text-xs font-medium text-[#0C0600] mb-1">E-mail *</label>
-                  <Input
-                    type="email"
-                    required
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="nom@exemple.ma"
-                  />
-                </div>
+                    {error && <p className="text-xs font-medium text-error">{error}</p>}
 
-                <div>
-                  <label className="block text-xs font-medium text-[#0C0600] mb-1">
-                    Mot de passe *
-                  </label>
-                  <Input
-                    type="password"
-                    required
-                    minLength={mode === "register" ? 8 : 1}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                  />
-                </div>
-
-                {error && <p className="text-xs font-medium text-error">{error}</p>}
-
-                <Button
-                  type="submit"
-                  variant="primary"
-                  size="lg"
-                  className="w-full"
-                  disabled={submitting}
-                >
-                  {submitting
-                    ? "Traitement..."
-                    : mode === "login"
-                      ? "Se connecter"
-                      : "Créer mon compte"}
-                </Button>
-              </form>
+                    <Button
+                      type="submit"
+                      variant="primary"
+                      size="lg"
+                      className="w-full"
+                      disabled={submitting}
+                    >
+                      {submitting
+                        ? "Traitement..."
+                        : mode === "login"
+                          ? "Se connecter"
+                          : "Créer mon compte"}
+                    </Button>
+                  </form>
+                </>
+              )}
             </div>
           </div>
         </main>

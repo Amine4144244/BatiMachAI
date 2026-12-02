@@ -37,24 +37,60 @@ def test_rfq_requires_auth_then_guest_claims_and_submits(client, db_session):
     unauth = client.post("/api/rfqs", json=payload)
     assert unauth.status_code == 401
 
-    # Register buyer, create conversation, and submit RFQ
+    # Register buyer, create conversation, verify email, and submit RFQ
     email = f"chantier_{uuid.uuid4().hex[:8]}@example.ma"
-    reg = client.post(
-        "/api/auth/register",
-        json={"email": email, "password": "StrongPassword123!", "full_name": "Mehdi Chraibi"},
-    )
-    assert reg.status_code == 201
-    buyer_token = reg.json()["access_token"]
+    sent_codes: list[str] = []
 
-    conv_res = client.post(
-        "/api/conversations",
-        json={"initial_message": "500 sacs CPJ 45 à Casablanca"},
-        headers={"Authorization": f"Bearer {buyer_token}"},
-    )
-    assert conv_res.status_code == 201
-    conv_id = conv_res.json()["id"]
+    from app.main import app
+    from app.services.email import EmailService, get_email_service
 
-    payload["conversation_id"] = conv_id
+    class _CaptureEmail(EmailService):
+        def send_verification_otp(self, *, to_email: str, full_name: str, code: str, expires_minutes: int) -> None:
+            sent_codes.append(code)
+
+    prev_override = app.dependency_overrides.get(get_email_service)
+    app.dependency_overrides[get_email_service] = lambda: _CaptureEmail()
+    try:
+        reg = client.post(
+            "/api/auth/register",
+            json={"email": email, "password": "StrongPassword123!", "full_name": "Mehdi Chraibi"},
+        )
+        assert reg.status_code == 201
+        buyer_token = reg.json()["access_token"]
+        assert len(sent_codes) == 1
+
+        conv_res = client.post(
+            "/api/conversations",
+            json={"initial_message": "500 sacs CPJ 45 à Casablanca"},
+            headers={"Authorization": f"Bearer {buyer_token}"},
+        )
+        assert conv_res.status_code == 201
+        conv_id = conv_res.json()["id"]
+
+        payload["conversation_id"] = conv_id
+
+        # Unverified buyer cannot submit RFQ -> 403
+        blocked = client.post(
+            "/api/rfqs",
+            json=payload,
+            headers={"Authorization": f"Bearer {buyer_token}"},
+        )
+        assert blocked.status_code == 403
+
+        # Verify 6-digit OTP
+        verify_res = client.post(
+            "/api/auth/verify-email",
+            json={"code": sent_codes[0]},
+            headers={"Authorization": f"Bearer {buyer_token}"},
+        )
+        assert verify_res.status_code == 200
+        assert verify_res.json()["email_verified"] is True
+    finally:
+        if prev_override is not None:
+            app.dependency_overrides[get_email_service] = prev_override
+        else:
+            app.dependency_overrides.pop(get_email_service, None)
+
     created = client.post(
         "/api/rfqs",
         json=payload,

@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 import jwt
-from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
@@ -19,13 +19,16 @@ from app.core.security import (
     create_access_token,
     generate_guest_session_id,
     generate_refresh_token,
+    generate_verification_otp,
     hash_password,
     hash_token,
+    hash_verification_otp,
     verify_neon_auth_token,
     verify_password,
+    verify_verification_otp,
 )
 from app.models.chat import Conversation
-from app.models.identity import User, UserRole, UserSession
+from app.models.identity import EmailVerificationToken, User, UserRole, UserSession
 from app.schemas.auth import (
     AuthResponse,
     GuestSessionResponse,
@@ -33,8 +36,11 @@ from app.schemas.auth import (
     NeonAuthExchangeRequest,
     RefreshRequest,
     RegisterRequest,
+    ResendVerificationResponse,
     UserResponse,
+    VerifyEmailOtpRequest,
 )
+from app.services.email import EmailService, get_email_service
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -102,6 +108,43 @@ def claim_guest_conversations(
     return int(result.rowcount or 0)
 
 
+def issue_email_verification_otp(
+    db: Session,
+    user: User,
+    email_service: EmailService,
+    background_tasks: BackgroundTasks | None = None,
+) -> None:
+    """Invalidate prior unused OTPs, store a fresh 6-digit code hash, and dispatch email."""
+    settings = get_settings()
+    now = datetime.now(timezone.utc)
+    db.execute(
+        update(EmailVerificationToken)
+        .where(
+            EmailVerificationToken.user_id == user.id,
+            EmailVerificationToken.used_at.is_(None),
+        )
+        .values(used_at=now)
+    )
+    code = generate_verification_otp()
+    db.add(
+        EmailVerificationToken(
+            user_id=user.id,
+            code_hash=hash_verification_otp(user.id, code),
+            expires_at=now + timedelta(minutes=settings.email_verification_expire_minutes),
+        )
+    )
+    send_kwargs = {
+        "to_email": user.email,
+        "full_name": user.full_name,
+        "code": code,
+        "expires_minutes": settings.email_verification_expire_minutes,
+    }
+    if background_tasks is not None:
+        background_tasks.add_task(email_service.send_verification_otp, **send_kwargs)
+    else:
+        email_service.send_verification_otp(**send_kwargs)
+
+
 @router.post("/guest", response_model=GuestSessionResponse)
 def ensure_guest_session(request: Request, response: Response):
     settings = get_settings()
@@ -128,7 +171,9 @@ def register(
     payload: RegisterRequest,
     request: Request,
     response: Response,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
+    email_service: EmailService = Depends(get_email_service),
 ):
     normalized_email = payload.email.strip().lower()
     existing = db.scalar(select(User).where(User.email == normalized_email))
@@ -152,6 +197,7 @@ def register(
     guest_id = get_guest_session_id(request)
     claimed = claim_guest_conversations(db, guest_id, user.id)
     access_token, raw_refresh = _issue_session_tokens(db, user, request, response)
+    issue_email_verification_otp(db, user, email_service, background_tasks)
     db.commit()
     db.refresh(user)
 
@@ -365,6 +411,106 @@ def exchange_neon_auth(
         refresh_token=raw_refresh,
         claimed_conversations=claimed,
         user=UserResponse.model_validate(user),
+    )
+
+
+@router.post(
+    "/verify-email",
+    response_model=UserResponse,
+    dependencies=[Depends(enforce_rate_limit("auth_verify_email", max_requests=10, window_seconds=60))],
+)
+def verify_email_otp(
+    payload: VerifyEmailOtpRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Verify the current user's email address using a single-use 6-digit OTP."""
+    if current_user.email_verified:
+        return UserResponse.model_validate(current_user)
+
+    settings = get_settings()
+    now = datetime.now(timezone.utc)
+    token = db.scalar(
+        select(EmailVerificationToken)
+        .where(
+            EmailVerificationToken.user_id == current_user.id,
+            EmailVerificationToken.used_at.is_(None),
+        )
+        .order_by(EmailVerificationToken.created_at.desc())
+    )
+    if not token or token.expires_at <= now:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Code expiré ou introuvable. Demandez un nouveau code.",
+        )
+
+    if token.attempts >= settings.email_verification_max_attempts:
+        token.used_at = now
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Trop de tentatives invalides. Demandez un nouveau code.",
+        )
+
+    if not verify_verification_otp(current_user.id, payload.code, token.code_hash):
+        token.attempts += 1
+        if token.attempts >= settings.email_verification_max_attempts:
+            token.used_at = now
+        db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Code de vérification invalide.",
+        )
+
+    token.used_at = now
+    current_user.email_verified = True
+    db.commit()
+    db.refresh(current_user)
+    return UserResponse.model_validate(current_user)
+
+
+@router.post(
+    "/resend-verification",
+    response_model=ResendVerificationResponse,
+    dependencies=[Depends(enforce_rate_limit("auth_resend_verification", max_requests=5, window_seconds=60))],
+)
+def resend_verification_otp(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    email_service: EmailService = Depends(get_email_service),
+):
+    """Issue and send a fresh 6-digit verification OTP with a 30-second cooldown."""
+    if current_user.email_verified:
+        return ResendVerificationResponse(
+            detail="Votre adresse e-mail est déjà vérifiée.",
+            already_verified=True,
+        )
+
+    now = datetime.now(timezone.utc)
+    latest = db.scalar(
+        select(EmailVerificationToken)
+        .where(EmailVerificationToken.user_id == current_user.id)
+        .order_by(EmailVerificationToken.created_at.desc())
+    )
+    if latest and (now - latest.created_at).total_seconds() < 30:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Veuillez patienter 30 secondes avant de demander un nouveau code.",
+        )
+
+    try:
+        issue_email_verification_otp(db, current_user, email_service)
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Impossible d'envoyer l'e-mail de vérification pour le moment.",
+        ) from exc
+
+    db.commit()
+    return ResendVerificationResponse(
+        detail="Un nouveau code de vérification à 6 chiffres a été envoyé.",
+        already_verified=False,
     )
 
 

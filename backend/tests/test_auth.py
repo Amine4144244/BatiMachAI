@@ -206,3 +206,258 @@ def test_neon_google_auth_exchange_guards_and_passwordless_user(client, monkeypa
     # Existing buyer links once and rejects conflicting external subject
     assert client.post("/api/auth/neon", json={"token": "buyer-link-tok"}).status_code == 200
     assert client.post("/api/auth/neon", json={"token": "buyer-conflict-tok"}).status_code == 409
+
+
+def test_email_verification_otp_flow_and_gating(client, db_session):
+    from datetime import datetime, timedelta, timezone
+    from sqlalchemy import select
+    from app.models.identity import EmailVerificationToken
+    from app.services.email import EmailService, get_email_service
+
+    sent: list[dict] = []
+
+    class _FakeEmailService(EmailService):
+        def send_verification_otp(self, *, to_email: str, full_name: str, code: str, expires_minutes: int) -> None:
+            sent.append(
+                {
+                    "to_email": to_email,
+                    "full_name": full_name,
+                    "code": code,
+                    "expires_minutes": expires_minutes,
+                }
+            )
+
+    app.dependency_overrides[get_email_service] = lambda: _FakeEmailService()
+    try:
+        email = f"otp_{uuid.uuid4().hex[:8]}@example.ma"
+        reg = client.post(
+            "/api/auth/register",
+            json={
+                "email": email,
+                "password": "StrongPassword123!",
+                "full_name": "Khadija Amrani",
+            },
+        )
+        assert reg.status_code == 201
+        body = reg.json()
+        assert body["user"]["email_verified"] is False
+        token = body["access_token"]
+        user_id = uuid.UUID(body["user"]["id"])
+        assert len(sent) == 1
+        first_code = sent[0]["code"]
+        assert len(first_code) == 6 and first_code.isdigit()
+
+        # Allowed to log in and read /me and /api/buyer/rfqs while unverified
+        login_res = client.post(
+            "/api/auth/login",
+            json={"email": email, "password": "StrongPassword123!"},
+        )
+        assert login_res.status_code == 200
+        assert login_res.json()["user"]["email_verified"] is False
+
+        conv_res = client.post(
+            "/api/conversations",
+            json={},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert conv_res.status_code == 201
+        conv_id = conv_res.json()["id"]
+
+        # Gated AI chat turn returns 403 until verified
+        chat_blocked = client.post(
+            f"/api/conversations/{conv_id}/messages",
+            json={"content": "500 sacs de ciment"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert chat_blocked.status_code == 403
+
+        # Wrong OTP increments attempts; after 5 failures token is locked
+        wrong_code = "000000" if first_code != "000000" else "999999"
+        for _ in range(5):
+            bad = client.post(
+                "/api/auth/verify-email",
+                json={"code": wrong_code},
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            assert bad.status_code == 400
+
+        # Next attempt even with original code fails (invalidated)
+        locked = client.post(
+            "/api/auth/verify-email",
+            json={"code": first_code},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert locked.status_code == 400
+
+        # Cooldown blocks immediate resend -> 429
+        cooldown_res = client.post(
+            "/api/auth/resend-verification",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert cooldown_res.status_code == 429
+
+        # Backdate token created_at past 30s cooldown and resend
+        latest_tok = db_session.scalar(
+            select(EmailVerificationToken)
+            .where(EmailVerificationToken.user_id == user_id)
+            .order_by(EmailVerificationToken.created_at.desc())
+        )
+        assert latest_tok is not None
+        latest_tok.created_at = datetime.now(timezone.utc) - timedelta(seconds=35)
+        db_session.flush()
+
+        resend_res = client.post(
+            "/api/auth/resend-verification",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert resend_res.status_code == 200
+        assert resend_res.json()["already_verified"] is False
+        assert len(sent) == 2
+        second_code = sent[1]["code"]
+
+        # Verify with new code -> 200 and user.email_verified == True
+        verified = client.post(
+            "/api/auth/verify-email",
+            json={"code": second_code},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert verified.status_code == 200
+        assert verified.json()["email_verified"] is True
+
+        # Resend when already verified -> already_verified=True without sending email
+        resend_after = client.post(
+            "/api/auth/resend-verification",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert resend_after.status_code == 200
+        assert resend_after.json()["already_verified"] is True
+        assert len(sent) == 2
+    finally:
+        app.dependency_overrides.pop(get_email_service, None)
+
+
+def test_supplier_application_otp_and_quotation_gate(client):
+    from app.services.email import EmailService, get_email_service
+
+    sent_codes: list[str] = []
+
+    class _FakeEmailService(EmailService):
+        def send_verification_otp(self, *, to_email: str, full_name: str, code: str, expires_minutes: int) -> None:
+            sent_codes.append(code)
+
+    app.dependency_overrides[get_email_service] = lambda: _FakeEmailService()
+    try:
+        email = f"sup_otp_{uuid.uuid4().hex[:8]}@fournisseur.ma"
+        res = client.post(
+            "/api/public/supplier-applications",
+            json={
+                "full_name": "Rachid Bennani",
+                "email": email,
+                "password": "StrongPassword123!",
+                "phone": "+212 661 11 22 33",
+                "company_name": f"Bennani Matériaux {uuid.uuid4().hex[:4]}",
+                "supplier_type": "grossiste",
+                "city": "Casablanca",
+                "region": "Casablanca-Settat",
+            },
+        )
+        assert res.status_code == 201
+        sup_token = res.json()["access_token"]
+        assert len(sent_codes) == 1
+
+        # Unverified supplier cannot decline or submit quotations -> 403
+        blocked_quote = client.post(
+            f"/api/supplier/requests/{uuid.uuid4()}/quotation",
+            json={
+                "delivery_fee": 0,
+                "tax_rate": 20,
+                "items": [
+                    {
+                        "description": "Ciment",
+                        "quantity": 10,
+                        "unit": "sac",
+                        "unit_price": 70,
+                    }
+                ],
+            },
+            headers={"Authorization": f"Bearer {sup_token}"},
+        )
+        assert blocked_quote.status_code == 403
+
+        blocked_decline = client.post(
+            f"/api/supplier/requests/{uuid.uuid4()}/decline",
+            headers={"Authorization": f"Bearer {sup_token}"},
+        )
+        assert blocked_decline.status_code == 403
+
+        # Verify OTP -> supplier email verified; gate passes (403 now means invitation not addressed, not unverified)
+        verify = client.post(
+            "/api/auth/verify-email",
+            json={"code": sent_codes[0]},
+            headers={"Authorization": f"Bearer {sup_token}"},
+        )
+        assert verify.status_code == 200
+        assert verify.json()["email_verified"] is True
+
+        after_verify = client.post(
+            f"/api/supplier/requests/{uuid.uuid4()}/decline",
+            headers={"Authorization": f"Bearer {sup_token}"},
+        )
+        assert after_verify.status_code == 403
+        assert "non adressée" in after_verify.json()["detail"] or "Accès refusé" in after_verify.json()["detail"]
+    finally:
+        app.dependency_overrides.pop(get_email_service, None)
+
+
+def test_resend_email_service_sends_http_request(monkeypatch):
+    import pytest
+    from app.services.email import ResendEmailService
+
+    captured: list[dict] = []
+
+    class _FakeResp:
+        def __init__(self, status_code: int, text: str = "ok"):
+            self.status_code = status_code
+            self.text = text
+
+    class _FakeHttpxClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def post(self, url: str, *, headers: dict, json: dict):
+            captured.append({"url": url, "headers": headers, "json": json})
+            return _FakeResp(200, '{"id":"email_123"}')
+
+    monkeypatch.setattr("app.services.email.httpx.Client", _FakeHttpxClient)
+    svc = ResendEmailService(api_key="re_test_key", from_email="BatiMatch <no-reply@batimatch.ma>")
+    svc.send_verification_otp(
+        to_email="buyer@example.ma",
+        full_name="Youssef <Admin>",
+        code="123456",
+        expires_minutes=15,
+    )
+    assert len(captured) == 1
+    assert captured[0]["url"] == "https://api.resend.com/emails"
+    assert captured[0]["headers"]["Authorization"] == "Bearer re_test_key"
+    assert captured[0]["json"]["to"] == ["buyer@example.ma"]
+    assert "123456" in captured[0]["json"]["subject"]
+    assert "&lt;Admin&gt;" in captured[0]["json"]["html"]
+
+    class _FailHttpxClient(_FakeHttpxClient):
+        def post(self, url: str, *, headers: dict, json: dict):
+            return _FakeResp(422, "Invalid domain")
+
+    monkeypatch.setattr("app.services.email.httpx.Client", _FailHttpxClient)
+    with pytest.raises(RuntimeError):
+        svc.send_verification_otp(
+            to_email="buyer@example.ma",
+            full_name="Youssef",
+            code="123456",
+            expires_minutes=15,
+        )

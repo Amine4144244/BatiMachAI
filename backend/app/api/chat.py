@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.agent.orchestrator import run_agent_turn
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, require_verified_email
 from app.core.database import get_db
 from app.core.rate_limit import enforce_rate_limit
 from app.models.chat import Conversation, Message
@@ -179,7 +179,7 @@ def update_conversation_context(
 def send_chat_message(
     conversation_id: uuid.UUID,
     payload: ChatMessageInput,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_verified_email),
     db: Session = Depends(get_db),
 ):
     conv = _get_authorized_conversation(db, conversation_id, current_user)

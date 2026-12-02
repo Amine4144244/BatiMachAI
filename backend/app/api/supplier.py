@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from app.api.deps import require_supplier
+from app.api.deps import require_supplier, require_verified_supplier
 from app.core.database import get_db
 from app.models.catalogue import (
     Category,
@@ -680,7 +680,7 @@ def get_supplier_request_detail(
 def submit_supplier_quotation(
     rfq_id: uuid.UUID,
     payload: SubmitQuotationRequest,
-    current_user: User = Depends(require_supplier),
+    current_user: User = Depends(require_verified_supplier),
     db: Session = Depends(get_db),
 ):
     sup = _resolve_supplier(db, current_user)
@@ -777,7 +777,7 @@ def submit_supplier_quotation(
 @router.post("/requests/{rfq_id}/decline")
 def decline_supplier_request(
     rfq_id: uuid.UUID,
-    current_user: User = Depends(require_supplier),
+    current_user: User = Depends(require_verified_supplier),
     db: Session = Depends(get_db),
 ):
     sup = _resolve_supplier(db, current_user)

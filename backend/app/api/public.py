@@ -2,14 +2,15 @@ import re
 import unicodedata
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.api.auth import _issue_session_tokens
+from app.api.auth import _issue_session_tokens, issue_email_verification_otp
 from app.api.deps import get_current_user
 from app.core.database import get_db
 from app.core.security import hash_password
+from app.services.email import EmailService, get_email_service
 from app.models.catalogue import (
     Category,
     Product,
@@ -560,7 +561,9 @@ def submit_supplier_application(
     payload: SupplierApplicationRequest,
     request: Request,
     response: Response,
+    background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
+    email_service: EmailService = Depends(get_email_service),
 ):
     normalized_email = payload.email.strip().lower()
     if db.scalar(select(User).where(User.email == normalized_email)):
@@ -622,6 +625,7 @@ def submit_supplier_application(
         )
 
     access_token, raw_refresh = _issue_session_tokens(db, user, request, response)
+    issue_email_verification_otp(db, user, email_service, background_tasks)
     db.commit()
 
     return SupplierApplicationResponse(

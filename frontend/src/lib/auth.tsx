@@ -29,6 +29,8 @@ interface AuthContextValue {
   }) => Promise<AuthResponse>;
   logout: () => Promise<void>;
   applyAuthResponse: (res: { access_token: string; user?: UserProfile }) => Promise<void>;
+  verifyEmailOtp: (code: string) => Promise<UserProfile>;
+  resendVerificationOtp: () => Promise<{ detail: string; already_verified: boolean }>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -113,9 +115,50 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [loadCurrentUser],
   );
 
+  const verifyEmailOtp = useCallback(async (code: string) => {
+    const updated = await apiFetch<UserProfile>("/api/auth/verify-email", {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    });
+    setUser(updated);
+    return updated;
+  }, []);
+
+  const resendVerificationOtp = useCallback(async () => {
+    const res = await apiFetch<{ detail: string; already_verified: boolean }>(
+      "/api/auth/resend-verification",
+      {
+        method: "POST",
+        body: JSON.stringify({}),
+      },
+    );
+    if (res.already_verified) {
+      await loadCurrentUser();
+    }
+    return res;
+  }, [loadCurrentUser]);
+
   const value = useMemo(
-    () => ({ user, isLoading, login, register, logout, applyAuthResponse }),
-    [user, isLoading, login, register, logout, applyAuthResponse],
+    () => ({
+      user,
+      isLoading,
+      login,
+      register,
+      logout,
+      applyAuthResponse,
+      verifyEmailOtp,
+      resendVerificationOtp,
+    }),
+    [
+      user,
+      isLoading,
+      login,
+      register,
+      logout,
+      applyAuthResponse,
+      verifyEmailOtp,
+      resendVerificationOtp,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

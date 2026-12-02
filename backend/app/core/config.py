@@ -41,6 +41,12 @@ class Settings(BaseSettings):
     rate_limit_enabled: bool = True
     neon_auth_url: str = ""
 
+    email_backend: Literal["console", "resend"] = "console"
+    resend_api_key: str = ""
+    email_from: str = "BatiMatch AI <no-reply@batimatch.ma>"
+    email_verification_expire_minutes: int = 15
+    email_verification_max_attempts: int = 5
+
     llm_base_url: str = "https://integrate.api.nvidia.com/v1"
     llm_api_key: str = ""
     llm_model: str = "mistralai/mistral-large-4-1t-a52b"
@@ -66,6 +72,9 @@ class Settings(BaseSettings):
             )
             if not all(v.strip() for v in required):
                 raise ValueError("All R2_* variables are required when STORAGE_BACKEND=r2 in production.")
+        if self.email_backend == "resend":
+            if not self.resend_api_key.strip() or not self.email_from.strip():
+                raise ValueError("RESEND_API_KEY and EMAIL_FROM are required when EMAIL_BACKEND=resend in production.")
         return self
 
     @property

@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
-from app.api.deps import get_current_user, get_guest_session_id
+from app.api.deps import get_current_user, get_guest_session_id, require_verified_email
 from app.core.database import get_db
 from app.models.catalogue import Category, Supplier, SupplierMember, VerificationStatus
 from app.models.chat import Conversation
@@ -130,7 +130,7 @@ def _build_rfq_detail(db: Session, rfq: RFQ) -> BuyerRFQDetailResponse:
 def create_rfq(
     payload: CreateRFQRequest,
     request: Request,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_verified_email),
     db: Session = Depends(get_db),
 ):
     unique_supplier_ids = list(dict.fromkeys(payload.supplier_ids))
@@ -273,7 +273,7 @@ def get_buyer_rfq_detail(
 @router.post("/api/buyer/rfqs/{rfq_id}/cancel", response_model=BuyerRFQDetailResponse)
 def cancel_buyer_rfq(
     rfq_id: uuid.UUID,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_verified_email),
     db: Session = Depends(get_db),
 ):
     rfq = _load_buyer_rfq(db, rfq_id, current_user.id)
@@ -314,7 +314,7 @@ def _notify_supplier_members(
 @router.post("/api/buyer/quotations/{quotation_id}/accept", response_model=BuyerRFQDetailResponse)
 def accept_quotation(
     quotation_id: uuid.UUID,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_verified_email),
     db: Session = Depends(get_db),
 ):
     quote = db.scalar(
@@ -368,7 +368,7 @@ def accept_quotation(
 @router.post("/api/buyer/quotations/{quotation_id}/decline", response_model=BuyerRFQDetailResponse)
 def decline_quotation(
     quotation_id: uuid.UUID,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_verified_email),
     db: Session = Depends(get_db),
 ):
     quote = db.scalar(

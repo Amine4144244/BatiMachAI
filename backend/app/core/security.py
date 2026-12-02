@@ -81,6 +81,22 @@ def generate_guest_session_id() -> str:
     return f"guest_{secrets.token_urlsafe(24)}"
 
 
+def generate_verification_otp() -> str:
+    """Generate a cryptographically random 6-digit numeric verification code."""
+    return f"{secrets.randbelow(1_000_000):06d}"
+
+
+def hash_verification_otp(user_id: uuid.UUID, code: str) -> str:
+    """Compute a keyed HMAC-SHA256 digest of a 6-digit OTP bound to user_id."""
+    secret = get_settings().jwt_secret.encode("utf-8")
+    msg = f"{user_id}:{code.strip()}".encode("utf-8")
+    return hmac.new(secret, msg, hashlib.sha256).hexdigest()
+
+
+def verify_verification_otp(user_id: uuid.UUID, code: str, expected_hash: str) -> bool:
+    return hmac.compare_digest(hash_verification_otp(user_id, code), expected_hash)
+
+
 @lru_cache(maxsize=4)
 def _get_neon_jwks_client(jwks_url: str) -> jwt.PyJWKClient:
     return jwt.PyJWKClient(jwks_url, cache_keys=True, lifespan=3600)

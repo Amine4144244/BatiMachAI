@@ -15,6 +15,7 @@ import {
 import { motion } from "motion/react";
 import { useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
+import { EmailVerificationBanner } from "@/components/auth/EmailVerificationBanner";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent } from "@/components/ui/Card";
 import { useAuth } from "@/lib/auth";
@@ -166,6 +167,8 @@ export function SupplierLayout({ children }: { children: ReactNode }) {
             BatiMatch <span className="text-[#F97316]">Pro</span>
           </span>
         </header>
+
+        <EmailVerificationBanner />
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto">{children}</main>
       </div>

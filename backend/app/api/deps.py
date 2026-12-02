@@ -82,3 +82,16 @@ def require_roles(*allowed_roles: UserRole) -> Callable[[User], User]:
 require_buyer = require_roles(UserRole.BUYER, UserRole.ADMIN)
 require_supplier = require_roles(UserRole.SUPPLIER, UserRole.ADMIN)
 require_admin = require_roles(UserRole.ADMIN)
+
+
+def require_verified_email(user: User = Depends(get_current_user)) -> User:
+    if not user.email_verified:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Veuillez vérifier votre adresse e-mail pour effectuer cette action.",
+        )
+    return user
+
+
+def require_verified_supplier(user: User = Depends(require_supplier)) -> User:
+    return require_verified_email(user)

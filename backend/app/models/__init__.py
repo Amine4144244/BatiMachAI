@@ -10,7 +10,7 @@ from app.models.catalogue import (
     VerificationStatus,
 )
 from app.models.chat import Conversation, Message
-from app.models.identity import MediaFile, User, UserRole, UserSession
+from app.models.identity import EmailVerificationToken, MediaFile, User, UserRole, UserSession
 from app.models.operations import AuditLog, Notification
 from app.models.procurement import (
     InvitationStatus,
@@ -29,6 +29,7 @@ __all__ = [
     "Base",
     "Category",
     "Conversation",
+    "EmailVerificationToken",
     "InvitationStatus",
     "MediaFile",
     "Message",

@@ -1,6 +1,7 @@
 import { CheckCircle2, ShieldCheck } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
+import { EmailVerificationOtpForm } from "@/components/auth/EmailVerificationOtpForm";
 import { PublicLayout } from "@/components/layout/PublicLayout";
 import { Button } from "@/components/ui/Button";
 import { Input, Select, Textarea } from "@/components/ui/Input";
@@ -8,7 +9,7 @@ import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
 export function BecomeSupplierPage() {
-  const { applyAuthResponse } = useAuth();
+  const { user, applyAuthResponse } = useAuth();
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -127,6 +128,15 @@ export function BecomeSupplierPage() {
                     à votre tableau de bord pour compléter votre catalogue et déposer vos pièces
                     (RC, ICE).
                   </p>
+                  {user && !user.email_verified && (
+                    <div className="rounded-xl bg-white p-4 ring-1 ring-[rgba(12,6,0,0.08)]">
+                      <EmailVerificationOtpForm
+                        email={email}
+                        submitLabel="Vérifier mon e-mail professionnel"
+                        onVerified={() => {}}
+                      />
+                    </div>
+                  )}
                   <div className="flex flex-wrap gap-2.5">
                     <Link to="/supplier/dashboard">
                       <Button variant="primary" size="sm">

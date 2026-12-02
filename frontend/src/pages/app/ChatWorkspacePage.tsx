@@ -26,6 +26,7 @@ import { ContextPanel } from "@/components/chat/ContextPanel";
 import { ConversationSidebar } from "@/components/chat/ConversationSidebar";
 import { StructuredBlocksList } from "@/components/chat/StructuredBlocks";
 import { AuthModal } from "@/components/auth/AuthModal";
+import { EmailVerificationBanner } from "@/components/auth/EmailVerificationBanner";
 import { Button } from "@/components/ui/Button";
 import { ErrorState, Skeleton } from "@/components/ui/StateBlocks";
 
@@ -139,7 +140,14 @@ export function ChatWorkspacePage() {
           }),
         });
         if (!res.ok || !res.body) {
-          throw new Error(`Erreur serveur (${res.status})`);
+          let detail = `Erreur serveur (${res.status})`;
+          try {
+            const errJson = await res.json();
+            if (typeof errJson?.detail === "string") detail = errJson.detail;
+          } catch {
+            // ignore parse errors on non-JSON error responses
+          }
+          throw new Error(detail);
         }
 
         const reader = res.body.getReader();
@@ -445,6 +453,8 @@ export function ChatWorkspacePage() {
             </button>
           </div>
         </header>
+
+        <EmailVerificationBanner compact />
 
         {/* Messages stream */}
         <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-6">

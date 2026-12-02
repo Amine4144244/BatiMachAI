@@ -50,3 +50,12 @@ class AuthResponse(BaseModel):
 
 class GuestSessionResponse(BaseModel):
     guest_session_id: str
+
+
+class VerifyEmailOtpRequest(BaseModel):
+    code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+
+
+class ResendVerificationResponse(BaseModel):
+    detail: str
+    already_verified: bool = False
