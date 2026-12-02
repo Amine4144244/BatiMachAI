@@ -59,17 +59,14 @@ def test_rfq_requires_auth_then_guest_claims_and_submits(client, db_session):
         buyer_token = reg.json()["access_token"]
         assert len(sent_codes) == 1
 
-        conv_res = client.post(
+        # Unverified buyer cannot start AI conversation or submit RFQ -> 403
+        blocked_conv = client.post(
             "/api/conversations",
             json={"initial_message": "500 sacs CPJ 45 à Casablanca"},
             headers={"Authorization": f"Bearer {buyer_token}"},
         )
-        assert conv_res.status_code == 201
-        conv_id = conv_res.json()["id"]
+        assert blocked_conv.status_code == 403
 
-        payload["conversation_id"] = conv_id
-
-        # Unverified buyer cannot submit RFQ -> 403
         blocked = client.post(
             "/api/rfqs",
             json=payload,
@@ -85,6 +82,14 @@ def test_rfq_requires_auth_then_guest_claims_and_submits(client, db_session):
         )
         assert verify_res.status_code == 200
         assert verify_res.json()["email_verified"] is True
+
+        conv_res = client.post(
+            "/api/conversations",
+            json={"initial_message": "500 sacs CPJ 45 à Casablanca"},
+            headers={"Authorization": f"Bearer {buyer_token}"},
+        )
+        assert conv_res.status_code == 201
+        payload["conversation_id"] = conv_res.json()["id"]
     finally:
         if prev_override is not None:
             app.dependency_overrides[get_email_service] = prev_override

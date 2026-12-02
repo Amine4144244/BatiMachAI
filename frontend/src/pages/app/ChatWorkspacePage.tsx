@@ -27,6 +27,7 @@ import { ConversationSidebar } from "@/components/chat/ConversationSidebar";
 import { StructuredBlocksList } from "@/components/chat/StructuredBlocks";
 import { AuthModal } from "@/components/auth/AuthModal";
 import { EmailVerificationBanner } from "@/components/auth/EmailVerificationBanner";
+import { EmailVerificationOtpForm } from "@/components/auth/EmailVerificationOtpForm";
 import { Button } from "@/components/ui/Button";
 import { ErrorState, Skeleton } from "@/components/ui/StateBlocks";
 
@@ -83,12 +84,12 @@ export function ChatWorkspacePage() {
   const { data: conversations = [] } = useQuery({
     queryKey: ["conversations"],
     queryFn: () => apiFetch<ConversationSummary[]>("/api/conversations"),
-    enabled: Boolean(user),
+    enabled: Boolean(user && user.email_verified),
   });
 
-  // Redirect /app/chat without ID to a new or latest conversation (authenticated only)
+  // Redirect /app/chat without ID to a new or latest conversation (verified & authenticated only)
   useEffect(() => {
-    if (user && !conversationId) {
+    if (user && user.email_verified && !conversationId) {
       void (async () => {
         const created = await apiFetch<ConversationDetail>("/api/conversations", {
           method: "POST",
@@ -109,7 +110,7 @@ export function ChatWorkspacePage() {
   } = useQuery({
     queryKey: ["conversation", conversationId],
     queryFn: () => apiFetch<ConversationDetail>(`/api/conversations/${conversationId}`),
-    enabled: Boolean(user && conversationId),
+    enabled: Boolean(user && user.email_verified && conversationId),
   });
 
   useEffect(() => {
@@ -380,6 +381,36 @@ export function ChatWorkspacePage() {
               </Button>
             </Link>
           </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (!authLoading && user && !user.email_verified) {
+    return (
+      <div className="min-h-screen bg-offwhite flex items-center justify-center px-4">
+        <div className="w-full max-w-md rounded-[14px] border border-concrete bg-white p-7 space-y-4 shadow-xs">
+          <div className="text-center space-y-2">
+            <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-[#FDF1E8] text-[#EB7215]">
+              <Lock className="h-5 w-5" />
+            </div>
+            <h1 className="font-heading text-lg font-bold text-navy">
+              Vérification de l&apos;adresse e-mail requise
+            </h1>
+            <p className="text-[13px] leading-relaxed text-navy/75">
+              Vérifiez votre code à 6 chiffres pour débloquer l&apos;assistant IA BatiMatch et
+              l&apos;envoi de demandes de devis.
+            </p>
+          </div>
+          <EmailVerificationOtpForm
+            email={user.email}
+            submitLabel="Vérifier et accéder à l'assistant IA"
+            secondaryLabel="Retour à l'accueil"
+            onVerified={async () => {
+              await queryClient.invalidateQueries({ queryKey: ["conversations"] });
+            }}
+            onSecondary={() => navigate("/")}
+          />
         </div>
       </div>
     );

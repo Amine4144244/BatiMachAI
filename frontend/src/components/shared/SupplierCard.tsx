@@ -15,6 +15,10 @@ export function SupplierCard({ supplier }: { supplier: SupplierSummaryPublic }) 
       navigate(`/login?redirect=${encodeURIComponent(`/suppliers/${supplier.slug}`)}`);
       return;
     }
+    if (!user.email_verified) {
+      navigate("/app/chat");
+      return;
+    }
     setRequesting(true);
     try {
       const conversationId = await startSupplierQuoteConversation(supplier.name, supplier.city);

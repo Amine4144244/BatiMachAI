@@ -128,13 +128,22 @@ class ResendEmailService(EmailService):
                 },
             )
         if response.status_code >= 400:
+            err_msg = response.text[:300]
+            try:
+                parsed = response.json()
+                if isinstance(parsed, dict) and isinstance(parsed.get("message"), str):
+                    err_msg = parsed["message"]
+            except Exception:
+                pass
             logger.error(
                 "Resend API failed (status=%s) for %s: %s",
                 response.status_code,
                 to_email,
-                response.text[:300],
+                err_msg,
             )
-            raise RuntimeError(f"Échec de l'envoi de l'e-mail de vérification ({response.status_code}).")
+            raise RuntimeError(
+                f"Échec Resend ({response.status_code}) : {err_msg}"
+            )
 
 
 def get_email_service() -> EmailService:

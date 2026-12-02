@@ -255,17 +255,27 @@ def test_email_verification_otp_flow_and_gating(client, db_session):
         assert login_res.status_code == 200
         assert login_res.json()["user"]["email_verified"] is False
 
-        conv_res = client.post(
+        # Gated AI chat endpoints return 403 until verified
+        pub_conv_blocked = client.post(
+            "/api/public/conversations",
+            json={"initial_message": "500 sacs de ciment"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert pub_conv_blocked.status_code == 403
+
+        conv_blocked = client.post(
             "/api/conversations",
             json={},
             headers={"Authorization": f"Bearer {token}"},
         )
-        assert conv_res.status_code == 201
-        conv_id = conv_res.json()["id"]
+        assert conv_blocked.status_code == 403
 
-        # Gated AI chat turn returns 403 until verified
+        existing_conv = Conversation(user_id=user_id, title="Test gate")
+        db_session.add(existing_conv)
+        db_session.flush()
+
         chat_blocked = client.post(
-            f"/api/conversations/{conv_id}/messages",
+            f"/api/conversations/{existing_conv.id}/messages",
             json={"content": "500 sacs de ciment"},
             headers={"Authorization": f"Bearer {token}"},
         )

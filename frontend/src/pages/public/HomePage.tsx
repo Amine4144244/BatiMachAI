@@ -139,7 +139,7 @@ export function HomePage() {
       setSubmitError("Décrivez brièvement les matériaux ou la ville de votre chantier.");
       return;
     }
-    if (!user) {
+    if (!user || !user.email_verified) {
       setSubmitError(null);
       setAuthModalOpen(true);
       return;
@@ -249,11 +249,10 @@ export function HomePage() {
                           setSearchMode("ai");
                           setSubmitError(null);
                         }}
-                        className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                          searchMode === "ai"
-                            ? "bg-[#FDF1E8] text-[#A7510F] ring-1 ring-[#F6BE93]"
-                            : "text-[#64748B] hover:bg-[#F8F9FA] hover:text-[#0C0600]"
-                        }`}
+                        className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${searchMode === "ai"
+                          ? "bg-[#FDF1E8] text-[#A7510F] ring-1 ring-[#F6BE93]"
+                          : "text-[#64748B] hover:bg-[#F8F9FA] hover:text-[#0C0600]"
+                          }`}
                       >
                         <Sparkles className="h-3.5 w-3.5 text-[#EB7215]" />
                         Assistant IA
@@ -264,11 +263,10 @@ export function HomePage() {
                           setSearchMode("filters");
                           setSubmitError(null);
                         }}
-                        className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${
-                          searchMode === "filters"
-                            ? "bg-[#FDF1E8] text-[#A7510F] ring-1 ring-[#F6BE93]"
-                            : "text-[#64748B] hover:bg-[#F8F9FA] hover:text-[#0C0600]"
-                        }`}
+                        className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer ${searchMode === "filters"
+                          ? "bg-[#FDF1E8] text-[#A7510F] ring-1 ring-[#F6BE93]"
+                          : "text-[#64748B] hover:bg-[#F8F9FA] hover:text-[#0C0600]"
+                          }`}
                       >
                         <Filter className="h-3.5 w-3.5 text-[#EB7215]" />
                         Filtres rapides
@@ -285,11 +283,10 @@ export function HomePage() {
                         type="submit"
                         disabled={submitting || !canSubmit}
                         aria-label="Lancer la recherche"
-                        className={`ed-roll-trigger inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-xs font-medium transition-colors cursor-pointer ${
-                          canSubmit
-                            ? "bg-[#F97316] text-white hover:bg-[#EA6A0C]"
-                            : "bg-[#F8F9FA] text-[#64748B] cursor-not-allowed"
-                        }`}
+                        className={`ed-roll-trigger inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-xs font-medium transition-colors cursor-pointer ${canSubmit
+                          ? "bg-[#F97316] text-white hover:bg-[#EA6A0C]"
+                          : "bg-[#F8F9FA] text-[#64748B] cursor-not-allowed"
+                          }`}
                       >
                         <RollText>{submitting ? "Création..." : "Rechercher"}</RollText>
                         <ArrowRight className="h-3.5 w-3.5" />

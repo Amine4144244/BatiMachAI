@@ -1,3 +1,4 @@
+import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -43,6 +44,7 @@ from app.schemas.auth import (
 from app.services.email import EmailService, get_email_service
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
+logger = logging.getLogger("batimatch.auth")
 
 
 def _set_refresh_cookie(response: Response, raw_token: str) -> None:
@@ -108,6 +110,13 @@ def claim_guest_conversations(
     return int(result.rowcount or 0)
 
 
+def _dispatch_otp_safe(email_service: EmailService, **send_kwargs) -> None:
+    try:
+        email_service.send_verification_otp(**send_kwargs)
+    except Exception:
+        logger.exception("Background verification OTP send failed for %s", send_kwargs.get("to_email"))
+
+
 def issue_email_verification_otp(
     db: Session,
     user: User,
@@ -140,7 +149,7 @@ def issue_email_verification_otp(
         "expires_minutes": settings.email_verification_expire_minutes,
     }
     if background_tasks is not None:
-        background_tasks.add_task(email_service.send_verification_otp, **send_kwargs)
+        background_tasks.add_task(_dispatch_otp_safe, email_service, **send_kwargs)
     else:
         email_service.send_verification_otp(**send_kwargs)
 
@@ -502,9 +511,15 @@ def resend_verification_otp(
         issue_email_verification_otp(db, current_user, email_service)
     except Exception as exc:
         db.rollback()
+        logger.exception("Manual verification OTP resend failed for %s", current_user.email)
+        detail = (
+            str(exc)
+            if get_settings().environment == "development"
+            else "Impossible d'envoyer l'e-mail de vérification pour le moment."
+        )
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="Impossible d'envoyer l'e-mail de vérification pour le moment.",
+            detail=detail,
         ) from exc
 
     db.commit()

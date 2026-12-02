@@ -69,7 +69,7 @@ def list_conversations(
 @router.post("", response_model=ConversationDetailResponse, status_code=status.HTTP_201_CREATED)
 def create_conversation(
     payload: ConversationCreateRequest,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_verified_email),
     db: Session = Depends(get_db),
 ):
     initial_text = (payload.initial_message or "").strip()

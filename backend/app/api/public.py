@@ -7,7 +7,7 @@ from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.api.auth import _issue_session_tokens, issue_email_verification_otp
-from app.api.deps import get_current_user
+from app.api.deps import require_verified_email
 from app.core.database import get_db
 from app.core.security import hash_password
 from app.services.email import EmailService, get_email_service
@@ -484,7 +484,7 @@ def list_materials(
 @router.post("/conversations", response_model=StartConversationResponse, status_code=status.HTTP_201_CREATED)
 def start_public_conversation(
     payload: StartConversationRequest,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_verified_email),
     db: Session = Depends(get_db),
 ):
     """Create a conversation for an authenticated user from the homepage or supplier page."""
@@ -520,7 +520,7 @@ def start_public_conversation(
 @router.get("/conversations/{conversation_id}")
 def get_public_conversation_preview(
     conversation_id: uuid.UUID,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_verified_email),
     db: Session = Depends(get_db),
 ):
     """Read a conversation owned by the current authenticated user."""

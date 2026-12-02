@@ -68,6 +68,10 @@ export function SupplierProfilePage() {
       navigate(`/login?redirect=${encodeURIComponent(`/suppliers/${supplier.slug}`)}`);
       return;
     }
+    if (!user.email_verified) {
+      navigate("/app/chat");
+      return;
+    }
     setQuoteError(null);
     setRequestingQuote(true);
     try {

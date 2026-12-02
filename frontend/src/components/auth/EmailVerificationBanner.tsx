@@ -6,7 +6,13 @@ import { Button } from "@/components/ui/Button";
 import { MOTION_EASE } from "@/components/ui/MotionPrimitives";
 import { useAuth } from "@/lib/auth";
 
-export function EmailVerificationBanner({ compact = false }: { compact?: boolean }) {
+export function EmailVerificationBanner({
+  compact = false,
+  stickyBelowHeader = false,
+}: {
+  compact?: boolean;
+  stickyBelowHeader?: boolean;
+}) {
   const { user } = useAuth();
   const [modalOpen, setModalOpen] = useState(false);
 
@@ -19,9 +25,11 @@ export function EmailVerificationBanner({ compact = false }: { compact?: boolean
       <div
         role="status"
         className={
-          compact
-            ? "border-b border-[#F6BE93] bg-[#FDF1E8] px-4 py-2.5 text-xs text-[#0C0600]"
-            : "border-b border-[#F6BE93] bg-[#FDF1E8] px-4 py-2.5 text-[13px] text-[#0C0600]"
+          stickyBelowHeader
+            ? "sticky top-[72px] z-40 border-b border-[#F6BE93] bg-[#FDF1E8] px-4 py-2.5 text-[13px] text-[#0C0600] shadow-xs"
+            : compact
+              ? "relative z-30 shrink-0 border-b border-[#F6BE93] bg-[#FDF1E8] px-4 py-2.5 text-xs text-[#0C0600]"
+              : "relative z-30 shrink-0 border-b border-[#F6BE93] bg-[#FDF1E8] px-4 py-2.5 text-[13px] text-[#0C0600]"
         }
       >
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3">

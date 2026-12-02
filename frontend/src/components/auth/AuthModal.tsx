@@ -35,7 +35,8 @@ export function AuthModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const { login, register } = useAuth();
+  const { user, login, register } = useAuth();
+  const effectiveStep = user && !user.email_verified ? "otp" : step;
 
   const handleClose = () => {
     setStep("form");
@@ -49,9 +50,13 @@ export function AuthModal({
     setError(null);
     try {
       if (mode === "login") {
-        await login(email, password);
-        setStep("form");
-        await onAuthenticated();
+        const res = await login(email, password);
+        if (!res.user.email_verified) {
+          setStep("otp");
+        } else {
+          setStep("form");
+          await onAuthenticated();
+        }
       } else {
         const res = await register({
           email,
@@ -95,10 +100,10 @@ export function AuthModal({
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="font-heading text-lg font-bold text-[#0C0600]">
-                  {step === "otp" ? "Vérifiez votre adresse e-mail" : title}
+                  {effectiveStep === "otp" ? "Vérifiez votre adresse e-mail" : title}
                 </h2>
                 <p className="mt-1 text-xs text-muted">
-                  {step === "otp"
+                  {effectiveStep === "otp"
                     ? "Saisissez le code à 6 chiffres pour activer l'assistant IA et les demandes de devis."
                     : subtitle}
                 </p>
@@ -113,10 +118,10 @@ export function AuthModal({
               </button>
             </div>
 
-            {step === "otp" ? (
+            {effectiveStep === "otp" ? (
               <div className="mt-4">
                 <EmailVerificationOtpForm
-                  email={email}
+                  email={user?.email || email}
                   submitLabel="Vérifier et continuer"
                   secondaryLabel="Vérifier plus tard"
                   onVerified={async () => {
