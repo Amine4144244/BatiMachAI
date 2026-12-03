@@ -12,8 +12,8 @@ export function PublicLayout({
 }) {
   return (
     <div className="ed-shell flex min-h-screen flex-col bg-white text-[#0F172A]">
+      <EmailVerificationBanner />
       <PublicHeader fullBleedHero={fullBleedHero} />
-      <EmailVerificationBanner stickyBelowHeader />
       <main className="flex-1">{children}</main>
       <PublicFooter />
     </div>
