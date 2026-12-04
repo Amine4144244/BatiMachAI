@@ -1,5 +1,5 @@
-import { CheckCircle2, ShieldCheck } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { CheckCircle2, ShieldCheck, UserCheck } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { EmailVerificationOtpForm } from "@/components/auth/EmailVerificationOtpForm";
 import { PublicLayout } from "@/components/layout/PublicLayout";
@@ -25,6 +25,15 @@ export function BecomeSupplierPage() {
   const [error, setError] = useState<string | null>(null);
   const [createdSlug, setCreatedSlug] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (!user) return;
+    setFullName((prev) => prev || user.full_name || "");
+    setPhone((prev) => prev || user.phone || "");
+    setCity((prev) => prev || user.city || "");
+  }, [user]);
+
+  const isUpgradeMode = user?.role === "buyer";
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
@@ -35,27 +44,33 @@ export function BecomeSupplierPage() {
         .map((c) => c.trim())
         .filter(Boolean);
 
+      const endpoint = isUpgradeMode
+        ? "/api/public/supplier-applications/upgrade"
+        : "/api/public/supplier-applications";
+
+      const baseBody = {
+        full_name: fullName,
+        phone,
+        company_name: companyName,
+        supplier_type: supplierType,
+        city,
+        region,
+        address: address || null,
+        description: description || null,
+        delivery_cities,
+      };
+
       const res = await apiFetch<{
         supplier_slug: string;
         access_token: string;
-      }>("/api/public/supplier-applications", {
+      }>(endpoint, {
         method: "POST",
-        body: JSON.stringify({
-          full_name: fullName,
-          email,
-          password,
-          phone,
-          company_name: companyName,
-          supplier_type: supplierType,
-          city,
-          region,
-          address: address || null,
-          description: description || null,
-          delivery_cities,
-        }),
+        body: JSON.stringify(
+          isUpgradeMode ? baseBody : { ...baseBody, email, password },
+        ),
       });
-      await applyAuthResponse({ access_token: res.access_token });
       setCreatedSlug(res.supplier_slug);
+      await applyAuthResponse({ access_token: res.access_token });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erreur lors de l'inscription.");
     } finally {
@@ -131,7 +146,7 @@ export function BecomeSupplierPage() {
                   {user && !user.email_verified && (
                     <div className="rounded-xl bg-white p-4 ring-1 ring-[rgba(12,6,0,0.08)]">
                       <EmailVerificationOtpForm
-                        email={email}
+                        email={user.email || email}
                         submitLabel="Vérifier mon e-mail professionnel"
                         onVerified={() => {}}
                       />
@@ -150,8 +165,59 @@ export function BecomeSupplierPage() {
                     </Link>
                   </div>
                 </div>
+              ) : user?.role === "supplier" ? (
+                <div className="space-y-4 rounded-[16px] bg-[#F8F9FA] p-5 ring-1 ring-[rgba(12,6,0,0.08)]">
+                  <h3 className="text-[17px] font-medium text-[#0C0600]">
+                    Votre espace fournisseur est déjà actif
+                  </h3>
+                  <p className="text-[13px] leading-relaxed text-[#64748B]">
+                    Vous êtes connecté avec <strong>{user.email}</strong>. Gérez votre fiche
+                    entreprise, votre catalogue et vos demandes de devis depuis votre tableau de
+                    bord.
+                  </p>
+                  <Link to="/supplier/dashboard" className="inline-block">
+                    <Button variant="primary" size="sm">
+                      Accéder à mon espace fournisseur
+                    </Button>
+                  </Link>
+                </div>
+              ) : user?.role === "admin" ? (
+                <div className="space-y-4 rounded-[16px] bg-[#F8F9FA] p-5 ring-1 ring-[rgba(12,6,0,0.08)]">
+                  <h3 className="text-[17px] font-medium text-[#0C0600]">
+                    Compte administrateur connecté
+                  </h3>
+                  <p className="text-[13px] leading-relaxed text-[#64748B]">
+                    Les comptes administrateurs ne peuvent pas soumettre de candidature fournisseur.
+                    Déconnectez-vous ou utilisez un compte acheteur pour créer une fiche entreprise.
+                  </p>
+                  <Link to="/admin/dashboard" className="inline-block">
+                    <Button variant="outline" size="sm">
+                      Retour au tableau de bord admin
+                    </Button>
+                  </Link>
+                </div>
               ) : (
                 <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+                  {isUpgradeMode ? (
+                    <div className="flex items-center gap-2.5 rounded-xl bg-[#FDF1E8]/70 px-3.5 py-2.5 text-xs text-[#0C0600] ring-1 ring-[#F6BE93]/70">
+                      <UserCheck className="h-4 w-4 shrink-0 text-[#EB7215]" />
+                      <span>
+                        Compte connecté : <strong>{user.email}</strong> — complétez simplement les
+                        informations de votre entreprise.
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-between gap-2 rounded-xl bg-[#F8F9FA] px-3.5 py-2.5 text-xs text-[#64748B] ring-1 ring-[rgba(12,6,0,0.06)]">
+                      <span>Vous avez déjà un compte acheteur ?</span>
+                      <Link
+                        to="/login?redirect=/become-a-supplier"
+                        className="font-medium text-[#EB7215] hover:underline whitespace-nowrap"
+                      >
+                        Se connecter
+                      </Link>
+                    </div>
+                  )}
+
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div>
                       <label className="block text-xs font-medium text-[#0C0600] mb-1">
@@ -177,32 +243,34 @@ export function BecomeSupplierPage() {
                     </div>
                   </div>
 
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <div>
-                      <label className="block text-xs font-medium text-[#0C0600] mb-1">
-                        E-mail professionnel *
-                      </label>
-                      <Input
-                        type="email"
-                        required
-                        value={email}
-                        onChange={(e) => setEmail(e.target.value)}
-                        placeholder="contact@entreprise.ma"
-                      />
+                  {!isUpgradeMode && (
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div>
+                        <label className="block text-xs font-medium text-[#0C0600] mb-1">
+                          E-mail professionnel *
+                        </label>
+                        <Input
+                          type="email"
+                          required
+                          value={email}
+                          onChange={(e) => setEmail(e.target.value)}
+                          placeholder="contact@entreprise.ma"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-[#0C0600] mb-1">
+                          Mot de passe (8 car. min.) *
+                        </label>
+                        <Input
+                          type="password"
+                          required
+                          minLength={8}
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                        />
+                      </div>
                     </div>
-                    <div>
-                      <label className="block text-xs font-medium text-[#0C0600] mb-1">
-                        Mot de passe (8 car. min.) *
-                      </label>
-                      <Input
-                        type="password"
-                        required
-                        minLength={8}
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                      />
-                    </div>
-                  </div>
+                  )}
 
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div>

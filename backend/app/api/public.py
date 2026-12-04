@@ -7,7 +7,7 @@ from sqlalchemy import Select, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.api.auth import _issue_session_tokens, issue_email_verification_otp
-from app.api.deps import require_verified_email
+from app.api.deps import get_current_user, require_verified_email
 from app.core.database import get_db
 from app.core.security import hash_password
 from app.services.email import EmailService, get_email_service
@@ -32,12 +32,14 @@ from app.schemas.public import (
     PublicMetaResponse,
     StartConversationRequest,
     StartConversationResponse,
+    SupplierApplicationBase,
     SupplierApplicationRequest,
     SupplierApplicationResponse,
     SupplierAskRequest,
     SupplierAskResponse,
     SupplierDetailPublic,
     SupplierSummaryPublic,
+    SupplierUpgradeRequest,
 )
 
 router = APIRouter(prefix="/api/public", tags=["public"])
@@ -552,43 +554,18 @@ def get_public_conversation_preview(
     }
 
 
-@router.post(
-    "/supplier-applications",
-    response_model=SupplierApplicationResponse,
-    status_code=status.HTTP_201_CREATED,
-)
-def submit_supplier_application(
-    payload: SupplierApplicationRequest,
-    request: Request,
-    response: Response,
-    background_tasks: BackgroundTasks,
-    db: Session = Depends(get_db),
-    email_service: EmailService = Depends(get_email_service),
-):
-    normalized_email = payload.email.strip().lower()
-    if db.scalar(select(User).where(User.email == normalized_email)):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Un compte existe déjà avec cette adresse e-mail.",
-        )
-
+def _create_supplier_for_user(
+    db: Session,
+    user: User,
+    payload: SupplierApplicationBase,
+) -> Supplier:
+    """Create a pending Supplier profile, owner membership, and delivery zones for a user."""
     base_slug = _slugify(payload.company_name)
     slug = base_slug
     suffix = 2
     while db.scalar(select(Supplier).where(Supplier.slug == slug)):
         slug = f"{base_slug}-{suffix}"
         suffix += 1
-
-    user = User(
-        email=normalized_email,
-        password_hash=hash_password(payload.password),
-        full_name=payload.full_name.strip(),
-        phone=payload.phone.strip(),
-        city=payload.city.strip(),
-        role=UserRole.SUPPLIER,
-    )
-    db.add(user)
-    db.flush()
 
     supplier = Supplier(
         name=payload.company_name.strip(),
@@ -599,7 +576,7 @@ def submit_supplier_application(
         region=payload.region.strip(),
         address=payload.address.strip() if payload.address else None,
         phone=payload.phone.strip(),
-        email=normalized_email,
+        email=user.email,
         verification_status=VerificationStatus.PENDING,
     )
     db.add(supplier)
@@ -623,9 +600,89 @@ def submit_supplier_application(
                 delivery_available=True,
             )
         )
+    return supplier
 
+
+@router.post(
+    "/supplier-applications",
+    response_model=SupplierApplicationResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def submit_supplier_application(
+    payload: SupplierApplicationRequest,
+    request: Request,
+    response: Response,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+    email_service: EmailService = Depends(get_email_service),
+):
+    normalized_email = payload.email.strip().lower()
+    if db.scalar(select(User).where(User.email == normalized_email)):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Un compte existe déjà avec cette adresse e-mail.",
+        )
+
+    user = User(
+        email=normalized_email,
+        password_hash=hash_password(payload.password),
+        full_name=payload.full_name.strip(),
+        phone=payload.phone.strip(),
+        city=payload.city.strip(),
+        role=UserRole.SUPPLIER,
+    )
+    db.add(user)
+    db.flush()
+
+    supplier = _create_supplier_for_user(db, user, payload)
     access_token, raw_refresh = _issue_session_tokens(db, user, request, response)
     issue_email_verification_otp(db, user, email_service, background_tasks)
+    db.commit()
+
+    return SupplierApplicationResponse(
+        supplier_id=supplier.id,
+        supplier_slug=supplier.slug,
+        verification_status=supplier.verification_status,
+        access_token=access_token,
+        refresh_token=raw_refresh,
+    )
+
+
+@router.post(
+    "/supplier-applications/upgrade",
+    response_model=SupplierApplicationResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def upgrade_to_supplier(
+    payload: SupplierUpgradeRequest,
+    request: Request,
+    response: Response,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Promote an authenticated buyer account to supplier and create its company profile."""
+    if current_user.role == UserRole.ADMIN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Les comptes administrateurs ne peuvent pas devenir fournisseurs.",
+        )
+
+    existing_membership = db.scalar(
+        select(SupplierMember).where(SupplierMember.user_id == current_user.id)
+    )
+    if current_user.role == UserRole.SUPPLIER or existing_membership:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Un profil fournisseur est déjà associé à ce compte.",
+        )
+
+    current_user.role = UserRole.SUPPLIER
+    current_user.full_name = payload.full_name.strip()
+    current_user.phone = payload.phone.strip()
+    current_user.city = payload.city.strip()
+
+    supplier = _create_supplier_for_user(db, current_user, payload)
+    access_token, raw_refresh = _issue_session_tokens(db, current_user, request, response)
     db.commit()
 
     return SupplierApplicationResponse(

@@ -148,10 +148,8 @@ class StartConversationResponse(BaseModel):
     guest_session_id: str | None = None
 
 
-class SupplierApplicationRequest(BaseModel):
+class SupplierApplicationBase(BaseModel):
     full_name: str = Field(min_length=2, max_length=150)
-    email: EmailStr
-    password: str = Field(min_length=8, max_length=128)
     phone: str = Field(min_length=6, max_length=40)
     company_name: str = Field(min_length=2, max_length=200)
     supplier_type: str = Field(default="distributeur", max_length=64)
@@ -160,6 +158,15 @@ class SupplierApplicationRequest(BaseModel):
     address: str | None = Field(default=None, max_length=300)
     description: str | None = Field(default=None, max_length=1500)
     delivery_cities: list[str] = Field(default_factory=list)
+
+
+class SupplierApplicationRequest(SupplierApplicationBase):
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=128)
+
+
+class SupplierUpgradeRequest(SupplierApplicationBase):
+    pass
 
 
 class SupplierApplicationResponse(BaseModel):

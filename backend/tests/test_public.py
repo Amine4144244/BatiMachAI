@@ -106,3 +106,105 @@ def test_start_public_conversation_and_supplier_application(client):
     assert app_res.status_code == 201
     assert app_res.json()["verification_status"] == "pending"
     assert app_res.json()["access_token"]
+
+
+def test_authenticated_buyer_upgrade_to_supplier(client, db_session):
+    from sqlalchemy import select
+    from app.models.identity import User, UserRole
+
+    # Unauthenticated request rejected -> 401
+    unauth = client.post(
+        "/api/public/supplier-applications/upgrade",
+        json={
+            "full_name": "Sara Alaoui",
+            "phone": "+212 661 55 66 77",
+            "company_name": "Alaoui Béton",
+            "supplier_type": "grossiste",
+            "city": "Casablanca",
+            "region": "Casablanca-Settat",
+        },
+    )
+    assert unauth.status_code == 401
+
+    # Register a new buyer and mark verified
+    email = f"upgrade_{uuid.uuid4().hex[:8]}@example.ma"
+    reg = client.post(
+        "/api/auth/register",
+        json={
+            "email": email,
+            "password": "StrongPassword123!",
+            "full_name": "Sara Alaoui",
+        },
+    )
+    assert reg.status_code == 201
+    buyer_token = reg.json()["access_token"]
+    user = db_session.scalar(select(User).where(User.email == email))
+    assert user is not None
+    user.email_verified = True
+    db_session.flush()
+
+    # Buyer upgrades without email or password fields -> 201
+    up = client.post(
+        "/api/public/supplier-applications/upgrade",
+        json={
+            "full_name": "Sara Alaoui",
+            "phone": "+212 661 55 66 77",
+            "company_name": f"Alaoui Négoce {uuid.uuid4().hex[:4]}",
+            "supplier_type": "distributeur",
+            "city": "Rabat",
+            "region": "Rabat-Salé-Kénitra",
+            "delivery_cities": ["Rabat", "Salé"],
+        },
+        headers={"Authorization": f"Bearer {buyer_token}"},
+    )
+    assert up.status_code == 201
+    body = up.json()
+    assert body["verification_status"] == "pending"
+    sup_token = body["access_token"]
+
+    db_session.refresh(user)
+    assert user.role == UserRole.SUPPLIER
+    assert user.email_verified is True
+
+    # New token grants supplier portal access
+    overview = client.get(
+        "/api/supplier/overview",
+        headers={"Authorization": f"Bearer {sup_token}"},
+    )
+    assert overview.status_code == 200
+
+    # Duplicate upgrade by existing supplier -> 409
+    dup = client.post(
+        "/api/public/supplier-applications/upgrade",
+        json={
+            "full_name": "Sara Alaoui",
+            "phone": "+212 661 55 66 77",
+            "company_name": "Second Company",
+            "supplier_type": "grossiste",
+            "city": "Rabat",
+            "region": "Rabat-Salé-Kénitra",
+        },
+        headers={"Authorization": f"Bearer {sup_token}"},
+    )
+    assert dup.status_code == 409
+
+    # Admin cannot downgrade to supplier -> 403
+    admin_login = client.post(
+        "/api/auth/login",
+        json={"email": "admin@batimatch.ma", "password": "BatiMatch2026!"},
+    )
+    assert admin_login.status_code == 200
+    admin_token = admin_login.json()["access_token"]
+    admin_up = client.post(
+        "/api/public/supplier-applications/upgrade",
+        json={
+            "full_name": "Admin",
+            "phone": "+212 600 00 00 00",
+            "company_name": "Admin Co",
+            "supplier_type": "grossiste",
+            "city": "Casablanca",
+            "region": "Casablanca-Settat",
+        },
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert admin_up.status_code == 403
