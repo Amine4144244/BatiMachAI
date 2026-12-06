@@ -42,10 +42,23 @@ export async function completeGoogleSignIn(): Promise<AuthResponse> {
     fetchOptions: { headers: { "X-Force-Fetch": "true" } },
   });
 
-  const token = data?.session?.token;
-  if (error || !token) {
+  if (error || !data?.session || !data.user) {
     throw new Error(
       error?.message || "Session Google introuvable ou expirée. Veuillez réessayer.",
+    );
+  }
+
+  // A session token may be absent or opaque. The backend requires the signed
+  // JWT issued by Neon's token endpoint, not the session-cookie identifier.
+  const { data: tokenData, error: tokenError } = await neonAuthClient.token({
+    // This SDK version shares the session cache with /token; bypass it so the
+    // response contains a fresh JWT rather than the cached session object.
+    fetchOptions: { headers: { "X-Force-Fetch": "true" } },
+  });
+  const token = tokenData?.token;
+  if (tokenError || !token) {
+    throw new Error(
+      tokenError?.message || "Impossible de récupérer le jeton Google. Veuillez réessayer.",
     );
   }
 
