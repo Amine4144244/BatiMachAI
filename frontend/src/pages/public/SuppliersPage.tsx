@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Filter, Search, X } from "lucide-react";
 import { useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import CountUp from "@/components/CountUp";
 import { PublicLayout } from "@/components/layout/PublicLayout";
 import { SupplierCard } from "@/components/shared/SupplierCard";
@@ -184,6 +184,7 @@ export function SuppliersPage() {
               <p className="mt-3 max-w-[46ch] text-[15px] text-[#64748B]">
                 Découvrez les négociants, fabricants et distributeurs par ville et spécialité.
               </p>
+              <Link to="/app/suppliers/map" className="mt-4 inline-flex rounded-full px-4 py-2 text-sm text-[#A7510F] ring-1 ring-[#F6BE93] hover:bg-[#FDF1E8]">Carte des fournisseurs · Espace acheteurs</Link>
             </div>
 
             <div className="flex items-center gap-2.5 w-full md:w-96">

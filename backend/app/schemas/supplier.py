@@ -1,7 +1,8 @@
 import uuid
+from typing import Literal
 from datetime import date, datetime
 from decimal import Decimal
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.catalogue import AvailabilityStatus, VerificationStatus
 from app.models.procurement import InvitationStatus, QuotationStatus, RFQStatus
@@ -13,6 +14,38 @@ class DeliveryZoneInput(BaseModel):
     delivery_available: bool = True
     estimated_delay_days: int | None = Field(default=None, ge=0, le=60)
     min_order_note: str | None = Field(default=None, max_length=255)
+
+
+class SupplierLocationInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    latitude: float = Field(ge=-90, le=90, allow_inf_nan=False, strict=True)
+    longitude: float = Field(ge=-180, le=180, allow_inf_nan=False, strict=True)
+    location_precision: Literal["exact", "approximate"]
+    location_label: str = Field(min_length=2, max_length=150)
+    consent: Literal[True]
+
+    @field_validator("consent", mode="before")
+    @classmethod
+    def require_explicit_consent(cls, value):
+        if value is not True:
+            raise ValueError("Le consentement explicite est obligatoire.")
+        return value
+
+    @field_validator("location_label", mode="before")
+    @classmethod
+    def trim_label(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+
+class SupplierLocationResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    latitude: float | None
+    longitude: float | None
+    location_precision: str | None
+    location_label: str | None
+    location_consent_at: datetime | None
+    location_withdrawn_at: datetime | None
+    location_review_status: str
 
 
 class DeliveryZoneResponse(DeliveryZoneInput):

@@ -31,7 +31,9 @@ export function RequireRole({ roles }: RequireRoleProps) {
           : "Connexion requise"
       : isAdminArea
         ? "Accès réservé aux administrateurs"
-        : "Accès réservé aux fournisseurs";
+        : isSupplierArea
+          ? "Accès réservé aux fournisseurs"
+          : "Accès réservé aux acheteurs";
 
     const description = !user
       ? "Connectez-vous pour accéder à cet espace."

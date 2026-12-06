@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileText, ImagePlus, Plus, Save, Trash2, Upload, X } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { SupplierLayout } from "@/components/layout/SupplierLayout";
+import { SupplierLocationCard } from "@/components/supplier/SupplierLocationCard";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader } from "@/components/ui/Card";
@@ -178,6 +179,7 @@ export function SupplierProfilePage() {
           </p>
         </div>
 
+        {data && <SupplierLocationCard />}
         {isLoading && <Skeleton className="h-72 w-full" />}
         {isError && (
           <ErrorState

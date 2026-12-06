@@ -51,6 +51,7 @@ services:
       context: ./frontend
       args:
         VITE_NEON_AUTH_URL: ${VITE_NEON_AUTH_URL:-}
+        VITE_MAPBOX_PUBLIC_TOKEN: ${VITE_MAPBOX_PUBLIC_TOKEN:-}
     restart: unless-stopped
     depends_on:
       backend:

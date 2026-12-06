@@ -4,6 +4,8 @@ from datetime import datetime
 from decimal import Decimal
 from sqlalchemy import (
     Boolean,
+    CheckConstraint,
+    Float,
     DateTime,
     Enum,
     ForeignKey,
@@ -39,6 +41,13 @@ class AvailabilityStatus(str, enum.Enum):
 
 class Supplier(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "suppliers"
+    __table_args__ = (
+        CheckConstraint("latitude BETWEEN -90 AND 90", name="ck_supplier_latitude"),
+        CheckConstraint("longitude BETWEEN -180 AND 180", name="ck_supplier_longitude"),
+        CheckConstraint("location_precision IS NULL OR location_precision IN ('exact', 'approximate')", name="ck_supplier_location_precision"),
+        CheckConstraint("location_review_status IN ('unsubmitted', 'pending', 'approved', 'rejected', 'withdrawn')", name="ck_supplier_location_review"),
+        CheckConstraint("(latitude IS NULL AND longitude IS NULL AND location_consent_at IS NULL AND location_precision IS NULL AND location_label IS NULL AND location_review_status IN ('unsubmitted', 'withdrawn')) OR (latitude IS NOT NULL AND longitude IS NOT NULL AND location_consent_at IS NOT NULL AND location_precision IS NOT NULL AND location_label IS NOT NULL AND location_review_status IN ('pending', 'approved', 'rejected'))", name="ck_supplier_location_complete"),
+    )
 
     name: Mapped[str] = mapped_column(String(200), index=True, nullable=False)
     slug: Mapped[str] = mapped_column(String(220), unique=True, index=True, nullable=False)
@@ -47,6 +56,13 @@ class Supplier(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     city: Mapped[str] = mapped_column(String(100), index=True, nullable=False)
     region: Mapped[str] = mapped_column(String(120), index=True, nullable=False)
     address: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    location_precision: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    location_label: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    location_consent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    location_withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    location_review_status: Mapped[str] = mapped_column(String(16), default="unsubmitted", server_default="unsubmitted", nullable=False)
     phone: Mapped[str | None] = mapped_column(String(40), nullable=True)
     email: Mapped[str | None] = mapped_column(String(255), nullable=True)
     website: Mapped[str | None] = mapped_column(String(255), nullable=True)

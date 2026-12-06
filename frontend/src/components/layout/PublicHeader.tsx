@@ -142,6 +142,13 @@ export function PublicHeader({ fullBleedHero = false }: { fullBleedHero?: boolea
                       <div className="font-medium text-[#0C0600]">Annuaire fournisseurs</div>
                       <div className="text-[12px] text-[#64748B]">Vérifiés RC / ICE au Maroc</div>
                     </Link>
+                    {(!user || user.role === "buyer") && <Link
+                      to="/app/suppliers/map"
+                      className="block rounded-[10px] px-3 py-2.5 text-[14px] hover:bg-[#F8F9FA] transition-colors"
+                    >
+                      <div className="font-medium text-[#0C0600]">Carte des fournisseurs</div>
+                      <div className="text-[12px] text-[#64748B]">Espace acheteurs</div>
+                    </Link>}
                     <Link
                       to="/materials"
                       className="block rounded-[10px] px-3 py-2.5 text-[14px] hover:bg-[#F8F9FA] transition-colors"
@@ -272,6 +279,7 @@ export function PublicHeader({ fullBleedHero = false }: { fullBleedHero?: boolea
             <Link to="/suppliers" className="py-1 hover:text-[#EB7215]">
               Annuaire fournisseurs
             </Link>
+            {(!user || user.role === "buyer") && <Link to="/app/suppliers/map" className="py-1 hover:text-[#EB7215]">Carte des fournisseurs</Link>}
             <Link to="/materials" className="py-1 hover:text-[#EB7215]">
               Catalogue matériaux
             </Link>

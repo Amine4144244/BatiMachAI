@@ -32,6 +32,8 @@ from app.models.procurement import (
 )
 from app.schemas.supplier import (
     DeliveryZoneResponse,
+    SupplierLocationInput,
+    SupplierLocationResponse,
     SubmitQuotationRequest,
     SupplierAnalyticsResponse,
     SupplierDocumentInput,
@@ -305,6 +307,50 @@ def _build_profile_response(db: Session, sup: Supplier) -> SupplierProfileRespon
         delivery_zones=[DeliveryZoneResponse.model_validate(z) for z in sup.delivery_zones],
         documents=docs_out,
     )
+
+
+@router.get("/location", response_model=SupplierLocationResponse)
+def get_supplier_location(
+    current_user: User = Depends(require_supplier),
+    db: Session = Depends(get_db),
+):
+    return _resolve_supplier(db, current_user)
+
+
+@router.put("/location", response_model=SupplierLocationResponse)
+def set_supplier_location(
+    payload: SupplierLocationInput,
+    current_user: User = Depends(require_supplier),
+    db: Session = Depends(get_db),
+):
+    sup = _resolve_supplier(db, current_user)
+    sup.latitude = payload.latitude
+    sup.longitude = payload.longitude
+    sup.location_precision = payload.location_precision
+    sup.location_label = payload.location_label
+    sup.location_consent_at = datetime.now(timezone.utc)
+    sup.location_withdrawn_at = None
+    # Company verification never approves a new or changed map location.
+    sup.location_review_status = "pending"
+    db.commit()
+    db.refresh(sup)
+    return sup
+
+
+@router.delete("/location", response_model=SupplierLocationResponse)
+def withdraw_supplier_location(
+    current_user: User = Depends(require_supplier),
+    db: Session = Depends(get_db),
+):
+    sup = _resolve_supplier(db, current_user)
+    sup.latitude = sup.longitude = None
+    sup.location_precision = sup.location_label = None
+    sup.location_consent_at = None
+    sup.location_review_status = "withdrawn"
+    sup.location_withdrawn_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(sup)
+    return sup
 
 
 @router.get("/profile", response_model=SupplierProfileResponse)

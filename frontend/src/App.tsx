@@ -15,6 +15,9 @@ import { AuthCallbackPage } from "@/pages/public/AuthCallbackPage";
 const ChatWorkspacePage = lazy(() =>
   import("@/pages/app/ChatWorkspacePage").then((m) => ({ default: m.ChatWorkspacePage })),
 );
+const BuyerSupplierMapPage = lazy(() =>
+  import("@/pages/app/BuyerSupplierMapPage").then((m) => ({ default: m.BuyerSupplierMapPage })),
+);
 const BuyerRfqsPage = lazy(() =>
   import("@/pages/app/BuyerRfqsPage").then((m) => ({ default: m.BuyerRfqsPage })),
 );
@@ -110,6 +113,9 @@ export function App() {
           <Route path="/app/chat/:conversationId" element={<ChatWorkspacePage />} />
           <Route path="/app/rfqs" element={<BuyerRfqsPage />} />
           <Route path="/app/rfqs/:rfqId" element={<BuyerRfqDetailPage />} />
+          <Route element={<RequireRole roles={["buyer"]} />}>
+            <Route path="/app/suppliers/map" element={<BuyerSupplierMapPage />} />
+          </Route>
           <Route element={<RequireRole roles={["supplier"]} />}>
             <Route path="/supplier/dashboard" element={<SupplierDashboardPage />} />
             <Route path="/supplier/profile" element={<SupplierProfilePage />} />

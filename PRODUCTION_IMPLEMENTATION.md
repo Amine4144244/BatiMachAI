@@ -24,6 +24,23 @@ Pre-deploy CI / Admin Job ──▶ Direct TLS ──▶ Neon PostgreSQL (alembi
 
 ---
 
+## Mapbox buyer map
+
+Supplier location storage uses migration `c7a91e42d680`. From `backend`, run `.venv/Scripts/python.exe -m alembic upgrade head` and restart the backend before using the location card on `/supplier/profile`. This migration is additive: existing suppliers have no coordinates, no consent and `unsubmitted` review status. Location approval/publication is not yet enabled. `GET/PUT/DELETE /api/supplier/location` operates only on the signed-in supplier's membership; saves set `pending`, and withdrawal clears coordinates, label, precision and consent while recording a withdrawal timestamp. Public directory/profile schemas do not expose these fields.
+
+Validation: 25 supplier-location, supplier and public API tests passed against a separate local PostgreSQL database. Migration upgrade/downgrade/reapply checks and the frontend production build passed. The token-enabled supplier map picker still needs a browser check with a supplier account.
+
+For isolated migration tests, explicitly set **both** `DATABASE_URL` and `DIRECT_DATABASE_URL` to the local test database URL, plus `TEST_DATABASE_URL` for pytest. Do not rely on an empty direct URL being inherited by subprocesses: it may fall back to the root `.env` value.
+
+The buyer-only page is `/app/suppliers/map`. Its supplier list uses live verified directory data; supplier pins will be enabled after location confirmation and review are implemented.
+
+1. Create a Mapbox account at [Mapbox](https://www.mapbox.com/) and create a public browser access token starting with `pk.`. Restrict its allowed URLs to your development origins (for example `http://localhost:5173/*`) and actual production domain. Keep the required public map/style/font read scopes. Never use an `sk.` secret token in frontend configuration.
+2. Put `VITE_MAPBOX_PUBLIC_TOKEN=pk.your_public_token` in the **root** `.env`. Restart Vite after changing the file. A blank or non-public token leaves the supplier list available with a map-unavailable message.
+3. For production, `docker-compose.prod.yml` passes this value as a frontend build argument. Rebuild the frontend image after changing it: `docker compose -f docker-compose.prod.yml up -d --build frontend`. It is embedded in the browser bundle, so it must be a public token.
+4. Check the page as a buyer, then check logout and supplier/admin access restrictions. Verify map rendering, attribution, zoom controls, supplier profile links and mobile layout. Block Mapbox requests or disable WebGL to verify the fallback; supplier list errors have their own retry button.
+
+Mapbox is initialized only on the map page. No geocoding, supplier coordinate inference or building models are included in this first step. See [SUPPLIER_MAP_IMPLEMENTATION.md](SUPPLIER_MAP_IMPLEMENTATION.md) for the following phases.
+
 ## Step 1 — Provision External Infrastructure
 
 ### 1.1 Neon PostgreSQL
