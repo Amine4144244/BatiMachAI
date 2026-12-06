@@ -16,6 +16,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -42,6 +43,7 @@ class AvailabilityStatus(str, enum.Enum):
 class Supplier(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "suppliers"
     __table_args__ = (
+        Index("ix_suppliers_map_location", "latitude", "longitude", postgresql_where=text("is_active = true AND verification_status = 'verified' AND location_review_status = 'approved' AND location_consent_at IS NOT NULL AND location_withdrawn_at IS NULL")),
         CheckConstraint("latitude BETWEEN -90 AND 90", name="ck_supplier_latitude"),
         CheckConstraint("longitude BETWEEN -180 AND 180", name="ck_supplier_longitude"),
         CheckConstraint("location_precision IS NULL OR location_precision IN ('exact', 'approximate')", name="ck_supplier_location_precision"),
@@ -63,6 +65,7 @@ class Supplier(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     location_consent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     location_withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     location_review_status: Mapped[str] = mapped_column(String(16), default="unsubmitted", server_default="unsubmitted", nullable=False)
+    building_photo_consent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     phone: Mapped[str | None] = mapped_column(String(40), nullable=True)
     email: Mapped[str | None] = mapped_column(String(255), nullable=True)
     website: Mapped[str | None] = mapped_column(String(255), nullable=True)
@@ -102,6 +105,19 @@ class Supplier(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         back_populates="supplier",
         cascade="all, delete-orphan",
     )
+
+
+class SupplierBuildingPhoto(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "supplier_building_photos"
+    __table_args__ = (
+        UniqueConstraint("supplier_id", "view", name="uq_building_photo_view"),
+        UniqueConstraint("supplier_id", "content_hash", name="uq_building_photo_content"),
+        CheckConstraint("view IN ('front', 'left', 'right', 'rear', 'angle_left', 'angle_right')", name="ck_building_photo_view"),
+    )
+    supplier_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("suppliers.id", ondelete="CASCADE"), nullable=False, index=True)
+    media_file_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("media_files.id", ondelete="RESTRICT"), nullable=False, unique=True)
+    view: Mapped[str] = mapped_column(String(16), nullable=False)
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
 
 
 class SupplierMember(UUIDPrimaryKeyMixin, Base):

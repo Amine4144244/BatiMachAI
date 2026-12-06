@@ -25,6 +25,9 @@ const BuyerRfqDetailPage = lazy(() =>
   import("@/pages/app/BuyerRfqDetailPage").then((m) => ({ default: m.BuyerRfqDetailPage })),
 );
 
+const SupplierBuildingPhotosPage = lazy(() =>
+  import("@/pages/supplier/SupplierBuildingPhotosPage").then((m) => ({ default: m.SupplierBuildingPhotosPage })),
+);
 const SupplierDashboardPage = lazy(() =>
   import("@/pages/supplier/SupplierDashboardPage").then((m) => ({
     default: m.SupplierDashboardPage,
@@ -117,6 +120,7 @@ export function App() {
             <Route path="/app/suppliers/map" element={<BuyerSupplierMapPage />} />
           </Route>
           <Route element={<RequireRole roles={["supplier"]} />}>
+            <Route path="/supplier/building-photos" element={<SupplierBuildingPhotosPage />} />
             <Route path="/supplier/dashboard" element={<SupplierDashboardPage />} />
             <Route path="/supplier/profile" element={<SupplierProfilePage />} />
             <Route path="/supplier/products" element={<SupplierProductsPage />} />

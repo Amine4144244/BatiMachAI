@@ -1,6 +1,7 @@
 import {
   BarChart3,
   Building2,
+  Camera,
   ExternalLink,
   FileCheck,
   Inbox,
@@ -24,6 +25,7 @@ import { cn } from "@/lib/utils";
 const SUPPLIER_NAV = [
   { to: "/supplier/dashboard", label: "Vue d'ensemble", icon: LayoutDashboard },
   { to: "/supplier/profile", label: "Profil entreprise", icon: UserCircle },
+  { to: "/supplier/building-photos", label: "Photos du bâtiment", icon: Camera },
   { to: "/supplier/products", label: "Catalogue produits", icon: Package },
   { to: "/supplier/requests", label: "Demandes reçues", icon: Inbox },
   { to: "/supplier/quotations", label: "Devis soumis", icon: FileCheck },

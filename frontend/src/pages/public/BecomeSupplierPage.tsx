@@ -153,6 +153,9 @@ export function BecomeSupplierPage() {
                     </div>
                   )}
                   <div className="flex flex-wrap gap-2.5">
+                    <Link to="/supplier/building-photos">
+                      <Button variant="primary" size="sm">Étape suivante : photos du bâtiment</Button>
+                    </Link>
                     <Link to="/supplier/dashboard">
                       <Button variant="primary" size="sm">
                         Ouvrir l&apos;espace fournisseur

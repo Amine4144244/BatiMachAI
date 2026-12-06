@@ -4,7 +4,7 @@ from collections.abc import Iterable
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.catalogue import Product, Supplier, SupplierDocument
+from app.models.catalogue import Product, Supplier, SupplierDocument, SupplierBuildingPhoto
 from app.models.identity import MediaFile
 
 
@@ -30,7 +30,8 @@ def collect_unused_media_key(db: Session, media_id: uuid.UUID | None) -> str | N
         return None
     db.flush()
     still_used = (
-        db.scalar(select(Supplier.id).where(Supplier.logo_file_id == media_id).limit(1)) is not None
+        db.scalar(select(SupplierBuildingPhoto.id).where(SupplierBuildingPhoto.media_file_id == media_id).limit(1)) is not None
+        or db.scalar(select(Supplier.id).where(Supplier.logo_file_id == media_id).limit(1)) is not None
         or db.scalar(select(Product.id).where(Product.image_file_id == media_id).limit(1)) is not None
         or db.scalar(select(SupplierDocument.id).where(SupplierDocument.media_file_id == media_id).limit(1))
         is not None

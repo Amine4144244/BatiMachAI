@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_optional_user
 from app.core.database import get_db
-from app.models.catalogue import SupplierDocument, SupplierMember
+from app.models.catalogue import SupplierDocument, SupplierMember, SupplierBuildingPhoto
 from app.models.identity import MediaFile, User, UserRole
 from app.schemas.files import MediaFileResponse
 from app.services.storage import StorageService, get_storage_service
@@ -43,6 +43,8 @@ async def upload_file(
     storage: StorageService = Depends(get_storage_service),
 ):
     max_bytes = getattr(storage, "max_bytes", None)
+    if purpose == "supplier_building_photo":
+        raise HTTPException(400, "Utilisez la collection de photos du bâtiment pour cet envoi.")
     content = await _read_bounded_upload(file, max_bytes)
     stored = storage.save(
         purpose=purpose,
@@ -74,6 +76,11 @@ async def upload_file(
 def _user_can_access_private_file(db: Session, media: MediaFile, user: User | None) -> bool:
     if not user:
         return False
+    if media.purpose == "supplier_building_photo":
+        return user.role == UserRole.ADMIN or db.scalar(
+            select(SupplierBuildingPhoto.id).join(SupplierMember, SupplierMember.supplier_id == SupplierBuildingPhoto.supplier_id)
+            .where(SupplierBuildingPhoto.media_file_id == media.id, SupplierMember.user_id == user.id, SupplierMember.member_role == "owner")
+        ) is not None
     if user.role == UserRole.ADMIN or media.uploaded_by_user_id == user.id:
         return True
     if media.purpose == "supplier_doc":
@@ -109,7 +116,7 @@ def download_file(
     return StreamingResponse(
         stream,
         media_type=media.mime_type,
-        headers={"Content-Disposition": f'inline; filename="{media.original_filename}"'},
+        headers={"Content-Disposition": f'inline; filename="{media.original_filename}"', **({"Cache-Control": "private, no-store"} if not media.is_public else {})},
     )
 
 
@@ -128,6 +135,8 @@ def delete_file(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Suppression non autorisée.")
 
     storage_key = media.storage_key
+    if media.purpose == "supplier_building_photo":
+        raise HTTPException(409, "Supprimez cette photo depuis la collection du bâtiment.")
     db.delete(media)
     db.commit()
     storage.delete(storage_key)

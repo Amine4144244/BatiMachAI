@@ -53,9 +53,9 @@ async function parseErrorMessage(res: Response): Promise<string> {
 
 export async function apiFetch<T>(
   path: string,
-  options: RequestInit & { skipAuthRetry?: boolean } = {},
+  options: RequestInit & { skipAuthRetry?: boolean; responseType?: "blob" } = {},
 ): Promise<T> {
-  const { skipAuthRetry, headers, ...rest } = options;
+  const { skipAuthRetry, headers, responseType, ...rest } = options;
   const token = getStoredAccessToken();
   const reqHeaders = new Headers(headers);
 
@@ -94,7 +94,7 @@ export async function apiFetch<T>(
   if (res.status === 204) {
     return undefined as T;
   }
-  return res.json() as Promise<T>;
+  return (responseType === "blob" ? res.blob() : res.json()) as Promise<T>;
 }
 
 export interface CategoryPublic {

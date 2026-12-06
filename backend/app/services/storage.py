@@ -11,7 +11,7 @@ from fastapi import HTTPException, status
 from app.core.config import get_settings
 
 PUBLIC_PURPOSES = {"product_image", "supplier_logo"}
-PRIVATE_PURPOSES = {"supplier_doc", "rfq_attachment"}
+PRIVATE_PURPOSES = {"supplier_doc", "rfq_attachment", "supplier_building_photo"}
 ALLOWED_PURPOSES = PUBLIC_PURPOSES | PRIVATE_PURPOSES
 
 MIME_BY_EXTENSION = {
@@ -92,6 +92,8 @@ def _validate_and_prepare(
 
     is_public = purpose in PUBLIC_PURPOSES
     allowed_mimes = PUBLIC_ALLOWED_MIMES if is_public else PRIVATE_ALLOWED_MIMES
+    if purpose == "supplier_building_photo":
+        allowed_mimes = PUBLIC_ALLOWED_MIMES
     if detected_mime not in allowed_mimes:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
