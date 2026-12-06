@@ -50,9 +50,11 @@ Add a `supplier_building_photo` purpose to storage as **private** media, with ex
 
 ### 5. Run a small reconstruction feasibility test
 
-Before integrating a vendor, test representative real submissions: warehouses, storefronts, partially occluded facades, low light and different Moroccan streets. Compare candidate image-to-3D services or a controlled reconstruction pipeline on model recognizability, missing sides, GLB output, latency, cost, data retention and commercial-use terms. Five or six photos do **not** establish reliable photogrammetry of an entire building. If the result is weak, generate a stylized building from explicit attributes and photos rather than presenting it as an accurate scan. Record the provider choice and expected cost here before implementing the job.
+Current status: **local approximate GLB produced; automatic generation and map rendering untested**. The user confirmed that a recognizable, approximate building is the objective. The five separate BatiMatch concept PNGs were used as manual visual references for a local procedural warehouse model (`backend/experiments/reconstruction/batimatch-store-demo.glb`) and inspected preview. Its 6,444-byte GLB is self-contained and uses 396 triangles. It is a fixed concept asset with invented dimensions and no signage texture, not an automatic conversion of arbitrary supplier photos. A reconstruction API key is not necessary for this procedural route. The optional image-to-3D vendor comparison and real-photo fidelity study remain documented in `backend/experiments/reconstruction/FEASIBILITY.md`; they no longer block the illustrative concept. Production generation still needs a parameterized shape/scale/orientation input, review, durable jobs, and Mapbox validation.
 
-**Gate:** proceed to automated generation only if outputs are good enough to recognize a building at map scale and can be reviewed. Otherwise release the map with pins and photo galleries first.
+For production, make the procedural building template accept reviewed attributes such as footprint, height, roof, front orientation, entrance and loading-door placement. Let submitted photos guide supplier/admin review; do not infer precise dimensions from them. Compare an image-to-3D provider only if better visual detail is worth its cost and handling terms. Five or six photos do **not** establish reliable photogrammetry of an entire building. Record any provider choice and expected cost here before integrating it.
+
+**Gate:** proceed to automated generation only after a parameterized template or selected provider yields reviewable assets at map scale, with explicit approximate labeling. The current fixed demo satisfies file-format feasibility only. The map can release with pins and photo galleries first.
 
 ### 6. Add asynchronous model generation and review
 
@@ -72,7 +74,7 @@ Extend the admin verification screen to inspect the pin, source photos and model
 
 ## Decisions to confirm before implementation
 
-1. Is the desired 3D result an **illustrative, recognizable approximation** (recommended), or a faithful reconstruction? The latter needs a substantially different capture process and budget.
+1. **Confirmed:** the desired 3D result is an illustrative, recognizable approximation. A faithful reconstruction is outside this feature's goal.
 2. Should buyers see exact supplier premises or an approximate location? The plan assumes exact coordinates are shown only after supplier consent and admin review.
 
 ## External dependencies and cost checks

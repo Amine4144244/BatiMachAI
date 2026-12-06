@@ -3,7 +3,7 @@ services:
     build:
       context: ./backend
     restart: unless-stopped
-    environment:
+    environment: &backend-environment
       ENVIRONMENT: ${ENVIRONMENT:-production}
       DATABASE_URL: ${DATABASE_URL}
       DIRECT_DATABASE_URL: ${DIRECT_DATABASE_URL:-}
@@ -45,6 +45,16 @@ services:
       timeout: 5s
       retries: 3
       start_period: 15s
+
+  building-model-worker:
+    build:
+      context: ./backend
+    command: ["python", "-m", "app.workers.building_models"]
+    restart: unless-stopped
+    environment: *backend-environment
+    depends_on:
+      backend:
+        condition: service_healthy
 
   frontend:
     build:

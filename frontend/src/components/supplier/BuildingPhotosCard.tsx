@@ -16,6 +16,7 @@ const views = [
 type View = typeof views[number][0];
 interface Photo { id: string; media_file_id: string; view: View; position: number; download_url: string }
 interface Collection { photos: Photo[]; consent_at: string | null; ready_for_generation: boolean }
+interface BuildingModel { id: string; status: string; attempts: number; error_code: string | null; review_note: string | null; preview_url: string | null; public_url: string | null }
 const path = "/api/supplier/building-photos";
 
 function PrivatePhoto({ photo, label }: { photo: Photo; label: string }) {
@@ -40,6 +41,9 @@ export function BuildingPhotosCard() {
   const queryKey = ["supplier", "building-photos", user?.id];
   const client = useQueryClient();
   const query = useQuery({ queryKey, queryFn: () => apiFetch<Collection>(path), enabled: user?.role === "supplier" });
+  const modelsKey = ["supplier", "building-models", user?.id];
+  const models = useQuery({ queryKey: modelsKey, queryFn: () => apiFetch<BuildingModel[]>("/api/supplier/building-models"), enabled: user?.role === "supplier", refetchInterval: (q) => q.state.data?.some((model) => ["queued", "processing"].includes(model.status)) ? 5000 : false });
+  const [size, setSize] = useState({ width_m: 18, depth_m: 24, height_m: 6.5, accent: "orange" });
   const [consent, setConsent] = useState(false);
   const [notice, setNotice] = useState("");
   const [localError, setLocalError] = useState("");
@@ -56,8 +60,13 @@ export function BuildingPhotosCard() {
     onMutate: () => { setNotice(""); setLocalError(""); },
     onSuccess: (data, action) => {
       client.setQueryData(queryKey, data); setConsent(false);
+      void client.invalidateQueries({ queryKey: modelsKey });
       setNotice(action.type === "withdraw" ? "Photos supprimées et consentement retiré." : action.type === "consent" ? "Votre autorisation est enregistrée. La génération 3D sera disponible ultérieurement." : "Progression enregistrée. Vous pouvez reprendre plus tard.");
     },
+  });
+  const generate = useMutation({
+    mutationFn: () => apiFetch<BuildingModel>("/api/supplier/building-models", { method: "POST", body: JSON.stringify(size) }),
+    onSuccess: () => { void client.invalidateQueries({ queryKey: modelsKey }); setNotice("Demande enregistrée. Le modèle sera examiné avant publication."); },
   });
   const upload = (view: View, file?: File) => {
     if (!file || mutation.isPending) return;
@@ -91,6 +100,17 @@ export function BuildingPhotosCard() {
           {query.data.photos.length < 5 && <p className="text-xs text-muted">Au moins cinq photos distinctes sont nécessaires pour confirmer cette autorisation.</p>}
         </div>}
         {query.data.photos.length > 0 && <Button type="button" variant="outline" disabled={mutation.isPending} onClick={() => mutation.mutate({ type: "withdraw" })}>Supprimer toutes les photos et retirer l’autorisation</Button>}
+        {query.data.ready_for_generation && <div className="rounded-xl border border-black/10 p-4 space-y-3">
+          <h3 className="font-heading text-sm font-bold">Modèle 3D approximatif</h3>
+          <p className="text-xs text-muted">Indiquez des dimensions estimées et une couleur de façade. Vos photos servent de référence pour la validation humaine ; les dimensions ne sont pas déduites automatiquement des images.</p>
+          <div className="grid gap-3 sm:grid-cols-4">
+            {([ ["width_m", "Largeur (m)"], ["depth_m", "Profondeur (m)"], ["height_m", "Hauteur (m)"] ] as const).map(([field, label]) => <label key={field} className="text-xs">{label}<input type="number" min={field === "height_m" ? 3 : 5} max={field === "height_m" ? 30 : field === "width_m" ? 100 : 150} step="0.5" value={size[field]} onChange={(event) => setSize((s) => ({ ...s, [field]: Number(event.target.value) }))} className="mt-1 w-full rounded-lg border border-black/15 p-2" /></label>)}
+            <label className="text-xs">Couleur d’accent<select value={size.accent} onChange={(event) => setSize((s) => ({ ...s, accent: event.target.value }))} className="mt-1 w-full rounded-lg border border-black/15 p-2"><option value="orange">Orange</option><option value="blue">Bleu</option><option value="green">Vert</option><option value="red">Rouge</option><option value="neutral">Neutre</option></select></label>
+          </div>
+          <Button type="button" disabled={generate.isPending || models.data?.some((model) => ["queued", "processing", "needs_review"].includes(model.status))} onClick={() => generate.mutate()}>Demander le modèle</Button>
+          {generate.isError && <p role="alert" className="text-sm text-error">{generate.error instanceof Error ? generate.error.message : "Demande impossible."}</p>}
+        </div>}
+        {models.data?.[0] && <div className="text-xs text-muted space-y-1" role="status"><p>Dernier modèle : {({ queued: "en attente", processing: "en cours", needs_review: "en vérification", approved: "approuvé", rejected: "refusé", failed: "échec", superseded: "remplacé", withdrawn: "retiré" } as Record<string, string>)[models.data[0].status] ?? models.data[0].status}</p>{models.data[0].review_note && <p>Note : {models.data[0].review_note}</p>}{models.data[0].status === "failed" && <p>Une nouvelle demande peut être envoyée.</p>}</div>}
       </div>}
       {mutation.isPending && <p className="mt-3 text-sm text-muted" role="status">Enregistrement en cours…</p>}
       {(localError || mutation.isError) && <p className="mt-3 text-sm text-error" role="alert">{localError || (mutation.error instanceof Error ? mutation.error.message : "Échec de l’enregistrement.")}</p>}

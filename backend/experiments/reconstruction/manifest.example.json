@@ -1,0 +1,18 @@
+{
+  "buildings": [
+    {
+      "id": "warehouse-01",
+      "scenario": "warehouse-daylight",
+      "real_building": false,
+      "owner_permission": false,
+      "photos": [
+        {"view": "front", "path": "warehouse-01/front.jpg"},
+        {"view": "left", "path": "warehouse-01/left.jpg"},
+        {"view": "right", "path": "warehouse-01/right.jpg"},
+        {"view": "rear", "path": "warehouse-01/rear.jpg"},
+        {"view": "angle_left", "path": "warehouse-01/angle-left.jpg"},
+        {"view": "angle_right", "path": "warehouse-01/angle-right.jpg"}
+      ]
+    }
+  ]
+}

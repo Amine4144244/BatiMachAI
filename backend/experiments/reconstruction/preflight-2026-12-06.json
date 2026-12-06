@@ -1,0 +1,21 @@
+{
+  "kind": "offline_preflight_only",
+  "gate": "blocked",
+  "reconstruction_runs": 0,
+  "visual_quality": "not_measured",
+  "credentials_present": {
+    "MESHY_API_KEY": false,
+    "TRIPO_API_KEY": false
+  },
+  "local_engines": {
+    "colmap": false,
+    "blender": false,
+    "meshroom_batch": false
+  },
+  "buildings": [],
+  "blockers": [
+    "No real-building sample manifest provided.",
+    "No local reconstruction engine or candidate API credential configured.",
+    "Real generated artifacts, measured costs/latency, terms checks and visual review are required before step 6."
+  ]
+}

@@ -14,6 +14,7 @@ from app.core.database import get_db
 from app.models.catalogue import Supplier, SupplierBuildingPhoto, SupplierMember
 from app.models.identity import MediaFile, User
 from app.services.building_photos import prepare_building_photo
+from app.services.building_model_jobs import invalidate_models
 from app.services.media import collect_unused_media_key
 from app.services.storage import StorageService, get_storage_service
 
@@ -110,6 +111,7 @@ async def upload_photo(
         raise HTTPException(409, "Six photos maximum. Remplacez une vue existante.")
     stored = storage.save("supplier_building_photo", f"building-{view.value}.jpg", content, "image/jpeg")
     stale_key = None
+    model_keys = []
     try:
         media = MediaFile(id=uuid.uuid4(), uploaded_by_user_id=user.id, purpose="supplier_building_photo",
                           is_public=False, original_filename=stored.original_filename, storage_key=stored.storage_key,
@@ -125,6 +127,7 @@ async def upload_photo(
         else:
             db.add(SupplierBuildingPhoto(supplier_id=supplier.id, media_file_id=media.id, view=view.value, content_hash=fingerprint))
         supplier.building_photo_consent_at = None
+        model_keys = invalidate_models(db, supplier.id)
         db.commit()
     except Exception:
         db.rollback()
@@ -132,6 +135,8 @@ async def upload_photo(
         raise
     if stale_key:
         storage.delete(stale_key)
+    for key in model_keys:
+        storage.delete(key)
     return _collection(db, supplier)
 
 
@@ -147,6 +152,7 @@ def withdraw_collection(user: User = Depends(require_supplier), db: Session = De
         if key:
             keys.append(key)
     supplier.building_photo_consent_at = None
+    keys.extend(invalidate_models(db, supplier.id))
     db.commit()
     for key in keys:
         storage.delete(key)
@@ -163,7 +169,10 @@ def delete_photo(view: BuildingView, user: User = Depends(require_supplier), db:
         db.delete(photo)
         key = collect_unused_media_key(db, media_id)
     supplier.building_photo_consent_at = None
+    model_keys = invalidate_models(db, supplier.id)
     db.commit()
     if key:
         storage.delete(key)
+    for model_key in model_keys:
+        storage.delete(model_key)
     return _collection(db, supplier)

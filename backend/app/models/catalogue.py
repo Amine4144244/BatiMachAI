@@ -120,6 +120,32 @@ class SupplierBuildingPhoto(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
 
 
+class SupplierBuildingModel(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "supplier_building_models"
+    __table_args__ = (
+        CheckConstraint("status IN ('queued', 'processing', 'needs_review', 'approved', 'rejected', 'failed', 'superseded', 'withdrawn')", name="ck_building_model_status"),
+        Index("uq_building_model_active", "supplier_id", unique=True, postgresql_where=text("status IN ('queued', 'processing', 'needs_review')")),
+        Index("uq_building_model_approved", "supplier_id", unique=True, postgresql_where=text("status = 'approved'")),
+        Index("ix_building_model_work", "status", "lease_expires_at", "created_at"),
+    )
+    supplier_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), ForeignKey("suppliers.id", ondelete="CASCADE"), nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(24), default="queued", nullable=False)
+    generator_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    spec: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    source_photos: Mapped[list] = mapped_column(JSONB, nullable=False)
+    source_consent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    lease_token: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    private_key: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    public_key: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    public_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    review_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reviewed_by_user_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class SupplierMember(UUIDPrimaryKeyMixin, Base):
     __tablename__ = "supplier_members"
     __table_args__ = (UniqueConstraint("supplier_id", "user_id", name="uq_supplier_member"),)

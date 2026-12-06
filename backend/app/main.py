@@ -14,6 +14,7 @@ from app.api.rfqs import router as rfqs_router
 from app.api.supplier import router as supplier_router
 from app.api.supplier_map import router as supplier_map_router
 from app.api.building_photos import router as building_photos_router
+from app.api.building_models import supplier_router as supplier_building_models_router, admin_router as admin_building_models_router, preview_router as building_model_preview_router
 from app.core.config import get_settings
 from app.core.database import check_db_connection
 
@@ -75,6 +76,9 @@ app.include_router(rfqs_router)
 app.include_router(supplier_router)
 app.include_router(supplier_map_router)
 app.include_router(building_photos_router)
+app.include_router(supplier_building_models_router)
+app.include_router(admin_building_models_router)
+app.include_router(building_model_preview_router)
 app.include_router(admin_router)
 
 

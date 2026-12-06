@@ -1,6 +1,7 @@
 import {
   Activity,
   Building2,
+  Box,
   ClipboardList,
   ExternalLink,
   FolderTree,
@@ -24,6 +25,7 @@ import { cn } from "@/lib/utils";
 const ADMIN_NAV = [
   { to: "/admin/dashboard", label: "Vue d'ensemble", icon: LayoutDashboard },
   { to: "/admin/verification", label: "Vérifications", icon: ShieldCheck },
+  { to: "/admin/building-models", label: "Modèles 3D", icon: Box },
   { to: "/admin/suppliers", label: "Fournisseurs", icon: Building2 },
   { to: "/admin/users", label: "Utilisateurs", icon: Users },
   { to: "/admin/catalog", label: "Produits & Catégories", icon: FolderTree },

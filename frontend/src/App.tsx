@@ -72,6 +72,9 @@ const AdminVerificationPage = lazy(() =>
     default: m.AdminVerificationPage,
   })),
 );
+const AdminBuildingModelsPage = lazy(() =>
+  import("@/pages/admin/AdminBuildingModelsPage").then((m) => ({ default: m.AdminBuildingModelsPage })),
+);
 const AdminSuppliersPage = lazy(() =>
   import("@/pages/admin/AdminSuppliersPage").then((m) => ({ default: m.AdminSuppliersPage })),
 );
@@ -132,6 +135,7 @@ export function App() {
           <Route element={<RequireRole roles={["admin"]} />}>
             <Route path="/admin/dashboard" element={<AdminOverviewPage />} />
             <Route path="/admin/verification" element={<AdminVerificationPage />} />
+            <Route path="/admin/building-models" element={<AdminBuildingModelsPage />} />
             <Route path="/admin/suppliers" element={<AdminSuppliersPage />} />
             <Route path="/admin/users" element={<AdminUsersPage />} />
             <Route path="/admin/catalog" element={<AdminCatalogPage />} />

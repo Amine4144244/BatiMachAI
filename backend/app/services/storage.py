@@ -1,4 +1,6 @@
 import re
+import json
+import struct
 import uuid
 from abc import ABC, abstractmethod
 from collections.abc import Iterator
@@ -146,6 +148,43 @@ class StorageService(ABC):
     def delete(self, storage_key: str) -> None:
         raise NotImplementedError
 
+    @abstractmethod
+    def save_model(self, content: bytes, *, public: bool) -> StoredObject:
+        raise NotImplementedError
+
+
+def validate_model_glb(content: bytes) -> None:
+    """Accept only a bounded, self-contained GLB with embedded geometry."""
+    if len(content) > 5 * 1024 * 1024 or len(content) < 28:
+        raise ValueError("GLB size outside supported range")
+    magic, version, total = struct.unpack_from("<III", content)
+    if magic != 0x46546C67 or version != 2 or total != len(content):
+        raise ValueError("Invalid GLB header")
+    json_size, kind = struct.unpack_from("<II", content, 12)
+    if kind != 0x4E4F534A or json_size > len(content) - 28 or json_size % 4:
+        raise ValueError("Invalid GLB JSON chunk")
+    binary_size, binary_kind = struct.unpack_from("<II", content, 20 + json_size)
+    if binary_kind != 0x004E4942 or 28 + json_size + binary_size != len(content):
+        raise ValueError("Invalid GLB binary chunk")
+    document = json.loads(content[20:20 + json_size])
+    if document.get("asset", {}).get("version") != "2.0" or not document.get("meshes"):
+        raise ValueError("GLB needs a glTF 2 mesh")
+    if any("uri" in entry for name in ("buffers", "images") for entry in document.get(name, [])):
+        raise ValueError("External GLB resources are forbidden")
+    if any(entry.get("componentType") not in (5123, 5126) for entry in document.get("accessors", [])):
+        raise ValueError("Unsupported GLB accessor")
+    triangles = sum(entry.get("count", 0) // 3 for entry in document.get("accessors", []) if entry.get("type") == "SCALAR")
+    if triangles > 20000:
+        raise ValueError("GLB triangle budget exceeded")
+
+
+def _model_object(content: bytes, *, public: bool) -> StoredObject:
+    validate_model_glb(content)
+    visibility = "public" if public else "private"
+    return StoredObject(storage_key=f"{visibility}/supplier_building_model/{uuid.uuid4().hex}.glb",
+                        is_public=public, mime_type="model/gltf-binary",
+                        size_bytes=len(content), original_filename="building-model.glb")
+
 
 class LocalDiskStorage(StorageService):
     def __init__(self, base_dir: Path, max_bytes: int) -> None:
@@ -169,6 +208,15 @@ class LocalDiskStorage(StorageService):
         target_path = self.resolve_path(stored.storage_key)
         target_path.parent.mkdir(parents=True, exist_ok=True)
         target_path.write_bytes(content)
+        return stored
+
+    def save_model(self, content: bytes, *, public: bool) -> StoredObject:
+        stored = _model_object(content, public=public)
+        if len(content) > self.max_bytes:
+            raise ValueError("GLB exceeds storage upload limit")
+        target = self.resolve_path(stored.storage_key)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content)
         return stored
 
     def public_url(self, storage_key: str) -> str:
@@ -256,6 +304,17 @@ class R2StorageService(StorageService):
         if stored.is_public:
             put_kwargs["CacheControl"] = "public, max-age=31536000, immutable"
         self.client.put_object(**put_kwargs)
+        return stored
+
+    def save_model(self, content: bytes, *, public: bool) -> StoredObject:
+        stored = _model_object(content, public=public)
+        if len(content) > self.max_bytes:
+            raise ValueError("GLB exceeds storage upload limit")
+        kwargs: dict[str, Any] = {"Bucket": self._bucket_for_key(stored.storage_key), "Key": stored.storage_key,
+                                  "Body": content, "ContentType": stored.mime_type}
+        if public:
+            kwargs["CacheControl"] = "public, max-age=31536000, immutable"
+        self.client.put_object(**kwargs)
         return stored
 
     def public_url(self, storage_key: str) -> str:

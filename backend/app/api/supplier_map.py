@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import require_roles
 from app.core.database import get_db
-from app.models.catalogue import Category, Product, Supplier, SupplierDeliveryZone, VerificationStatus
+from app.models.catalogue import Category, Product, Supplier, SupplierBuildingModel, SupplierDeliveryZone, VerificationStatus
 from app.models.identity import User, UserRole
 from app.schemas.supplier_map import SupplierMapCluster, SupplierMapPoint, SupplierMapResponse
 
@@ -107,6 +107,7 @@ def list_supplier_map(
 
     suppliers = db.scalars(stmt.order_by(Supplier.name, Supplier.id).limit(limit)).all()
     categories: dict = {supplier.id: [] for supplier in suppliers}
+    model_urls: dict = {}
     if suppliers:
         pairs = db.execute(
             select(Product.supplier_id, Category.name_fr)
@@ -116,9 +117,15 @@ def list_supplier_map(
         ).all()
         for supplier_id, name in pairs:
             categories[supplier_id].append(name)
+        model_urls = dict(db.execute(select(SupplierBuildingModel.supplier_id, SupplierBuildingModel.public_url)
+            .join(Supplier, Supplier.id == SupplierBuildingModel.supplier_id)
+            .where(SupplierBuildingModel.supplier_id.in_(categories), SupplierBuildingModel.status == "approved",
+                   SupplierBuildingModel.source_consent_at == Supplier.building_photo_consent_at,
+                   SupplierBuildingModel.public_url.is_not(None))).all())
     result["items"] = [SupplierMapPoint(
         id=s.id, name=s.name, slug=s.slug, city=s.city, supplier_type=s.supplier_type,
         categories=categories[s.id], latitude=s.latitude, longitude=s.longitude,
         location_precision=s.location_precision, location_label=s.location_label,
+        model_url=model_urls.get(s.id),
     ) for s in suppliers]
     return SupplierMapResponse(mode="points", **result)
