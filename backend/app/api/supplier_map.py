@@ -107,7 +107,7 @@ def list_supplier_map(
 
     suppliers = db.scalars(stmt.order_by(Supplier.name, Supplier.id).limit(limit)).all()
     categories: dict = {supplier.id: [] for supplier in suppliers}
-    model_urls: dict = {}
+    model_data: dict = {}
     if suppliers:
         pairs = db.execute(
             select(Product.supplier_id, Category.name_fr)
@@ -117,15 +117,18 @@ def list_supplier_map(
         ).all()
         for supplier_id, name in pairs:
             categories[supplier_id].append(name)
-        model_urls = dict(db.execute(select(SupplierBuildingModel.supplier_id, SupplierBuildingModel.public_url)
+        model_data = {supplier_id: (url, spec.get("front_bearing_deg", 0))
+            for supplier_id, url, spec in db.execute(select(
+                SupplierBuildingModel.supplier_id, SupplierBuildingModel.public_url, SupplierBuildingModel.spec)
             .join(Supplier, Supplier.id == SupplierBuildingModel.supplier_id)
             .where(SupplierBuildingModel.supplier_id.in_(categories), SupplierBuildingModel.status == "approved",
                    SupplierBuildingModel.source_consent_at == Supplier.building_photo_consent_at,
-                   SupplierBuildingModel.public_url.is_not(None))).all())
+                   SupplierBuildingModel.public_url.is_not(None))).all()}
     result["items"] = [SupplierMapPoint(
         id=s.id, name=s.name, slug=s.slug, city=s.city, supplier_type=s.supplier_type,
         categories=categories[s.id], latitude=s.latitude, longitude=s.longitude,
         location_precision=s.location_precision, location_label=s.location_label,
-        model_url=model_urls.get(s.id),
+        model_url=model_data[s.id][0] if s.id in model_data else None,
+        model_bearing_deg=model_data[s.id][1] if s.id in model_data else None,
     ) for s in suppliers]
     return SupplierMapResponse(mode="points", **result)

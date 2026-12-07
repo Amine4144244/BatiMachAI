@@ -56,7 +56,7 @@ def enqueue_model(db: Session, supplier: Supplier, spec: dict) -> tuple[Supplier
         SupplierBuildingModel.status.in_(ACTIVE),
     )).all()
     for model in active:
-        if (model.spec == spec and model.source_photos == snapshot
+        if (model.generator_version == GENERATOR_VERSION and model.spec == spec and model.source_photos == snapshot
                 and model.source_consent_at == supplier.building_photo_consent_at):
             return model, []
     keys = []
@@ -78,12 +78,18 @@ def process_one(db: Session, storage: StorageService) -> bool:
     """Claim one due row with SKIP LOCKED; return False only when the queue is idle."""
     now = datetime.now(timezone.utc)
     job = db.scalar(select(SupplierBuildingModel).where(or_(
-        SupplierBuildingModel.status == "queued",
+        and_(SupplierBuildingModel.status == "queued",
+             or_(SupplierBuildingModel.lease_expires_at.is_(None), SupplierBuildingModel.lease_expires_at <= now)),
         and_(SupplierBuildingModel.status == "processing", SupplierBuildingModel.lease_expires_at <= now),
     )).order_by(SupplierBuildingModel.created_at, SupplierBuildingModel.id)
         .with_for_update(skip_locked=True).limit(1))
     if job is None:
         return False
+    if job.generator_version != GENERATOR_VERSION:
+        job.status, job.error_code = "failed", "unsupported_generator_version"
+        job.lease_token = job.lease_expires_at = None
+        db.commit()
+        return True
     if job.attempts >= MAX_ATTEMPTS:
         job.status, job.error_code = "failed", "attempts_exhausted"
         job.lease_token = job.lease_expires_at = None
@@ -127,7 +133,8 @@ def process_one(db: Session, storage: StorageService) -> bool:
         if current and current.status == "processing" and current.lease_token == token:
             current.status = "failed" if current.attempts >= MAX_ATTEMPTS else "queued"
             current.error_code = type(exc).__name__[:100]
-            current.lease_token = current.lease_expires_at = None
+            current.lease_token = None
+            current.lease_expires_at = None if current.status == "failed" else datetime.now(timezone.utc) + timedelta(seconds=30 * 2 ** (current.attempts - 1))
             db.commit()
         else:
             db.rollback()

@@ -16,8 +16,8 @@ class SupplierMapPoint(BaseModel):
     longitude: float
     location_precision: Literal["exact", "approximate"]
     location_label: str
-    # Populated only once an approved-model publication workflow exists.
     model_url: str | None = None
+    model_bearing_deg: float | None = None
 
 
 class SupplierMapCluster(BaseModel):

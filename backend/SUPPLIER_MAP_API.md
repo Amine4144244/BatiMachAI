@@ -35,7 +35,7 @@ Every successful response includes `Cache-Control: private, no-store`. Consumers
 }
 ```
 
-If `total <= limit`, `items` contains all matching supplier points, ordered by company name and id. Each point includes `id`, `name`, `slug`, `city`, `supplier_type`, distinct active-product category names in `categories`, `is_verified=true`, `latitude`, `longitude`, `location_precision`, `location_label`, and `model_url=null`. Link the supplier using `/suppliers/{slug}`. A location marked `approximate` is a supplier-selected representative pin, not a surveyed building position. Model URLs remain null until a separately approved model-publication workflow is implemented. No private media, contact details, consent timestamps, documents, or review notes are returned.
+If `total <= limit`, `items` contains all matching supplier points, ordered by company name and id. Each point includes `id`, `name`, `slug`, `city`, `supplier_type`, distinct active-product category names in `categories`, `is_verified=true`, `latitude`, `longitude`, `location_precision`, `location_label`, and nullable `model_url` and `model_bearing_deg`. Link the supplier using `/suppliers/{slug}`. A location marked `approximate` is a supplier-selected representative pin, not a surveyed building position. Model URL and bearing are present only for an approved model with current photo consent; older approved models use a 0° bearing. No private media, contact details, consent timestamps, documents, or review notes are returned.
 
 If `total > limit`, `mode` is `clusters`, `items` is empty, and `clusters` contains viewport-relative grid aggregates:
 
@@ -56,4 +56,4 @@ Migration `d8b32f95a710` adds a partial B-tree index over latitude/longitude for
 
 From `backend`, run `.venv/Scripts/python.exe -m alembic upgrade head` against the intended database, then restart the backend. Tests cover auth, bounds, eligibility, filters, privacy, withdrawal, clustering beyond the cap, and antimeridian centroids. Migration upgrade/downgrade/reapply and 38 related API tests passed against the isolated local database with **both** connection URLs explicitly pinned there. No remote migration was run for step 3.
 
-The initial buyer frontend still uses the verified directory list; it does not yet consume this endpoint. Admin location approval remains a later workflow, so pending supplier submissions are intentionally absent from this API.
+The buyer map consumes this endpoint for visible bounds; the verified nationwide directory list remains its fallback. Admin location approval remains a later workflow, so pending supplier submissions are intentionally absent from this API.

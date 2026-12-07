@@ -28,6 +28,10 @@ interface VerificationSupplier {
     download_url: string;
   }[];
 }
+interface PendingLocation {
+  supplier_id: string; name: string; slug: string; city: string; region: string;
+  latitude: number; longitude: number; precision: "exact" | "approximate"; label: string;
+}
 
 export function AdminVerificationPage() {
   const queryClient = useQueryClient();
@@ -42,6 +46,8 @@ export function AdminVerificationPage() {
     queryKey: ["admin", "verification", statusFilter],
     queryFn: () => apiFetch<VerificationSupplier[]>(path),
   });
+  const locations = useQuery({ queryKey: ["admin", "supplier-locations"],
+    queryFn: () => apiFetch<PendingLocation[]>("/api/admin/supplier-locations") });
 
   const verifyMutation = useMutation({
     mutationFn: (vars: {
@@ -57,6 +63,13 @@ export function AdminVerificationPage() {
       await queryClient.invalidateQueries({ queryKey: ["admin", "verification"] });
       await queryClient.invalidateQueries({ queryKey: ["admin", "overview"] });
     },
+  });
+  const locationReview = useMutation({
+    mutationFn: (vars: { supplierId: string; action: "approve" | "reject"; note?: string }) =>
+      apiFetch(`/api/admin/suppliers/${vars.supplierId}/location-review`, {
+        method: "POST", body: JSON.stringify({ action: vars.action, note: vars.note || null }),
+      }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["admin", "supplier-locations"] }),
   });
 
   const openAuthenticatedDocument = async (url: string, filename: string) => {
@@ -79,6 +92,32 @@ export function AdminVerificationPage() {
   return (
     <AdminLayout>
       <div className="space-y-6">
+        <section className="space-y-3" aria-labelledby="location-review-title">
+          <div>
+            <h2 id="location-review-title" className="font-heading text-xl font-bold text-[#0C0600]">Localisations à valider</h2>
+            <p className="mt-1 text-xs text-muted">Cette décision est séparée de la vérification de l’entreprise. Les coordonnées restent privées jusqu’à approbation.</p>
+          </div>
+          {locations.isLoading && <Skeleton className="h-20 w-full" />}
+          {locations.isError && <ErrorState message="Impossible de charger les localisations." onRetry={() => void locations.refetch()} />}
+          {!locations.isLoading && !locations.isError && locations.data?.length === 0 && <p className="rounded-xl bg-tint p-4 text-sm text-muted">Aucune localisation en attente.</p>}
+          {locations.data?.map((location) => <Card key={location.supplier_id}>
+            <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="text-sm">
+                <p className="font-semibold">{location.name} · {location.city}, {location.region}</p>
+                <p className="mt-1 text-xs text-muted">{location.label} · Pin {location.precision === "approximate" ? "approximatif" : "précis"} · {location.latitude.toFixed(5)}, {location.longitude.toFixed(5)}</p>
+                <a className="mt-1 inline-block text-xs text-[#A7510F] underline" href={`/suppliers/${location.slug}`} target="_blank" rel="noreferrer">Ouvrir le profil public</a>
+              </div>
+              <div className="flex gap-2">
+                <Button size="sm" variant="primary" disabled={locationReview.isPending} onClick={() => locationReview.mutate({ supplierId: location.supplier_id, action: "approve" })}><Check className="h-3.5 w-3.5" />Approuver le pin</Button>
+                <Button size="sm" variant="outline" disabled={locationReview.isPending} onClick={() => {
+                  const note = window.prompt("Motif du refus (obligatoire)");
+                  if (note?.trim()) locationReview.mutate({ supplierId: location.supplier_id, action: "reject", note });
+                }}><X className="h-3.5 w-3.5" />Refuser</Button>
+              </div>
+            </CardContent>
+          </Card>)}
+          {locationReview.isError && <p role="alert" className="text-sm text-error">{locationReview.error instanceof Error ? locationReview.error.message : "Échec de la décision."}</p>}
+        </section>
         <div>
           <h1 className="font-heading text-2xl font-extrabold tracking-[-0.02em] text-[#0C0600]">
             File de vérification fournisseurs

@@ -23,7 +23,9 @@ class RefreshRequest(BaseModel):
 
 
 class NeonAuthExchangeRequest(BaseModel):
-    token: str = Field(min_length=16, max_length=8192)
+    # Let the verifier reject malformed short tokens with the same 403 guard
+    # response as other invalid OAuth assertions.
+    token: str = Field(min_length=1, max_length=8192)
 
 
 class UserResponse(BaseModel):

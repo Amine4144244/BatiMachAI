@@ -1,7 +1,9 @@
 import uuid
 from datetime import datetime, timezone
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
@@ -33,6 +35,12 @@ from app.schemas.admin import (
 )
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
+
+
+class SupplierLocationReviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    action: Literal["approve", "reject"]
+    note: str | None = Field(default=None, max_length=1000)
 
 
 def _record_audit(
@@ -245,6 +253,38 @@ def verify_supplier(
     )
     db.commit()
     return {"supplier_id": str(sup.id), "verification_status": new_status.value}
+
+
+@router.get("/supplier-locations")
+def list_supplier_location_queue(_admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    suppliers = db.scalars(select(Supplier).where(
+        Supplier.location_review_status == "pending",
+        Supplier.location_consent_at.is_not(None),
+        Supplier.location_withdrawn_at.is_(None),
+    ).order_by(Supplier.updated_at.desc(), Supplier.id).limit(100)).all()
+    return [{"supplier_id": s.id, "name": s.name, "slug": s.slug, "city": s.city,
+             "region": s.region, "latitude": s.latitude, "longitude": s.longitude,
+             "precision": s.location_precision, "label": s.location_label,
+             "submitted_at": s.updated_at} for s in suppliers]
+
+
+@router.post("/suppliers/{supplier_id}/location-review")
+def review_supplier_location(supplier_id: uuid.UUID, payload: SupplierLocationReviewRequest,
+                             admin: User = Depends(require_admin), db: Session = Depends(get_db)):
+    sup = db.scalar(select(Supplier).where(Supplier.id == supplier_id).with_for_update())
+    if not sup:
+        raise HTTPException(status_code=404, detail="Fournisseur introuvable.")
+    if (sup.location_review_status != "pending" or sup.location_consent_at is None
+            or sup.location_withdrawn_at is not None or sup.latitude is None or sup.longitude is None):
+        raise HTTPException(status_code=409, detail="Cette localisation n’attend pas de validation.")
+    note = payload.note.strip() if payload.note else None
+    if payload.action == "reject" and not note:
+        raise HTTPException(status_code=422, detail="Indiquez la raison du refus.")
+    sup.location_review_status = "approved" if payload.action == "approve" else "rejected"
+    _record_audit(db, admin, f"supplier.location_{payload.action}", "supplier", str(sup.id),
+                  {"precision": sup.location_precision, "label": sup.location_label, "note": note})
+    db.commit()
+    return {"supplier_id": str(sup.id), "location_review_status": sup.location_review_status}
 
 
 @router.get("/suppliers", response_model=list[AdminSupplierRow])

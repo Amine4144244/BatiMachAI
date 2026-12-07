@@ -173,8 +173,27 @@ def validate_model_glb(content: bytes) -> None:
         raise ValueError("External GLB resources are forbidden")
     if any(entry.get("componentType") not in (5123, 5126) for entry in document.get("accessors", [])):
         raise ValueError("Unsupported GLB accessor")
-    triangles = sum(entry.get("count", 0) // 3 for entry in document.get("accessors", []) if entry.get("type") == "SCALAR")
-    if triangles > 20000:
+    buffers = document.get("buffers", [])
+    if len(buffers) != 1 or not 0 < buffers[0].get("byteLength", 0) <= binary_size:
+        raise ValueError("Invalid GLB embedded buffer")
+    if any(view.get("buffer") != 0 or view.get("byteOffset", 0) + view.get("byteLength", 0) > binary_size
+           for view in document.get("bufferViews", [])):
+        raise ValueError("Invalid GLB buffer view")
+    accessors = document.get("accessors", [])
+    meshes = document["meshes"]
+    triangles = 0
+    for node in document.get("nodes", []):
+        mesh_index = node.get("mesh")
+        if mesh_index is None:
+            continue
+        if not isinstance(mesh_index, int) or not 0 <= mesh_index < len(meshes):
+            raise ValueError("Invalid GLB mesh reference")
+        for primitive in meshes[mesh_index].get("primitives", []):
+            accessor_index = primitive.get("indices")
+            if primitive.get("mode", 4) != 4 or not isinstance(accessor_index, int) or not 0 <= accessor_index < len(accessors):
+                raise ValueError("Only indexed GLB triangles are supported")
+            triangles += accessors[accessor_index].get("count", 0) // 3
+    if not 0 < triangles <= 20000:
         raise ValueError("GLB triangle budget exceeded")
 
 

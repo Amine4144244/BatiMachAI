@@ -77,6 +77,29 @@ def test_location_requires_consent_and_supplier_role(client, db_session):
     assert client.put("/api/supplier/location", headers=login(client, orphan.email), json=payload()).status_code == 403
 
 
+def test_admin_reviews_location_separately_from_company(client, db_session):
+    owner = login(client, "contact@atlas-materiaux.ma")
+    admin = login(client, "admin@batimatch.ma")
+    supplier = db_session.scalar(select(Supplier).where(Supplier.slug == "atlas-materiaux-casablanca"))
+    assert client.put("/api/supplier/location", headers=owner, json=payload()).json()["location_review_status"] == "pending"
+    queue = client.get("/api/admin/supplier-locations", headers=admin)
+    assert queue.status_code == 200
+    row = next(item for item in queue.json() if item["supplier_id"] == str(supplier.id))
+    assert row["latitude"] == 33.59 and row["precision"] == "exact"
+    assert client.post(f"/api/admin/suppliers/{supplier.id}/location-review", headers=admin,
+                       json={"action": "reject"}).status_code == 422
+    rejected = client.post(f"/api/admin/suppliers/{supplier.id}/location-review", headers=admin,
+                           json={"action": "reject", "note": "Pin non conforme"})
+    assert rejected.status_code == 200
+    assert supplier.verification_status.value == "verified"
+    assert client.get("/api/admin/supplier-locations", headers=admin).json() == []
+    assert client.post(f"/api/admin/suppliers/{supplier.id}/location-review", headers=admin,
+                       json={"action": "approve"}).status_code == 409
+    buyer = login(client, "buyer@batimatch.ma")
+    forbidden = client.get("/api/admin/supplier-locations", headers=buyer)
+    assert forbidden.status_code == 403
+
+
 @pytest.mark.parametrize("changes", [
     {"latitude": 91}, {"longitude": float("nan")},
     {"latitude": 33.5, "longitude": None},

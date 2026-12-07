@@ -7,7 +7,7 @@ pixels. The supplied dimensions are estimates and never presented as surveys.
 import json
 import struct
 
-GENERATOR_VERSION = "procedural-storefront-v1"
+GENERATOR_VERSION = "procedural-building-v2"
 ACCENTS = {
     "orange": (.95, .34, .04, 1),
     "blue": (.10, .35, .72, 1),
@@ -58,6 +58,9 @@ def build_glb(spec: dict) -> bytes:
     if not (5 <= width <= 100 and 5 <= depth <= 150 and 3 <= height <= 30):
         raise ValueError("Building dimensions outside supported range")
     accent = ACCENTS[spec["accent"]]
+    front_style = spec.get("front_style", "storefront")
+    if front_style not in ("storefront", "warehouse"):
+        raise ValueError("Unsupported front style")
     ratios = (width / 18, height / 6.5, depth / 24)
     palette = {**COLORS, "orange": accent}
     position, normal, index = _cube_geometry()
@@ -95,11 +98,17 @@ def build_glb(spec: dict) -> bytes:
     box("fascia_orange_rule", "orange", (0, 3.98, 12.36), (18.0, .12, .08))
     for side, x in (("left", -8.42), ("right", 8.42)):
         box(f"{side}_orange_corner", "orange", (x, 2.07, 12.22), (1.12, 4.14, .34))
-    box("front_glazing", "glass", (0, 2.12, 12.21), (15.55, 3.6, .15))
-    for i in range(8):
-        box(f"front_mullion_{i}", "frame", (-7.6 + i * 2.17, 2.12, 12.34), (.10, 3.65, .12))
-    box("front_door_header", "frame", (0, 3.92, 12.35), (15.7, .13, .13))
-    box("front_door_pair", "frame", (0, 1.62, 12.39), (.12, 2.64, .13))
+    if front_style == "storefront":
+        box("front_glazing", "glass", (0, 2.12, 12.21), (15.55, 3.6, .15))
+        for i in range(8):
+            box(f"front_mullion_{i}", "frame", (-7.6 + i * 2.17, 2.12, 12.34), (.10, 3.65, .12))
+        box("front_door_header", "frame", (0, 3.92, 12.35), (15.7, .13, .13))
+        box("front_door_pair", "frame", (0, 1.62, 12.39), (.12, 2.64, .13))
+    else:
+        box("front_loading_shutter_left", "door", (-3.75, 2.08, 12.22), (5.3, 3.9, .12))
+        box("front_loading_shutter_right", "door", (3.75, 2.08, 12.22), (5.3, 3.9, .12))
+        box("front_loading_divider", "frame", (0, 2.08, 12.33), (.16, 4.0, .14))
+        box("front_loading_header", "frame", (0, 4.08, 12.33), (13.2, .16, .14))
     for side, x in (("left", -9.1), ("right", 9.1)):
         for i, z in enumerate((6, -1, -8)):
             box(f"{side}_upper_window_{i}", "glass", (x, 4.45, z), (.08, .92, 2.8))

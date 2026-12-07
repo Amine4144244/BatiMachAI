@@ -31,6 +31,8 @@ class ModelSpec(BaseModel):
     depth_m: float = Field(default=24, ge=5, le=150, allow_inf_nan=False)
     height_m: float = Field(default=6.5, ge=3, le=30, allow_inf_nan=False)
     accent: Literal["orange", "blue", "green", "red", "neutral"] = "orange"
+    front_style: Literal["storefront", "warehouse"] = "storefront"
+    front_bearing_deg: float = Field(default=0, ge=0, lt=360, allow_inf_nan=False)
 
 
 class ReviewRequest(BaseModel):
@@ -46,7 +48,7 @@ def _payload(model: SupplierBuildingModel, supplier_name: str | None = None) -> 
         "created_at": model.created_at, "updated_at": model.updated_at,
         "attempts": model.attempts, "error_code": model.error_code,
         "review_note": model.review_note, "reviewed_at": model.reviewed_at,
-        "preview_url": f"/api/building-models/{model.id}/preview" if model.private_key else None,
+        "preview_url": f"/api/building-models/{model.id}/preview" if model.private_key and model.status in ("needs_review", "approved") else None,
         "public_url": model.public_url if model.status == "approved" else None,
         "photo_urls": [f"/api/files/{p['media_file_id']}" for p in model.source_photos],
     }
@@ -120,7 +122,13 @@ def review_model(model_id: uuid.UUID, payload: ReviewRequest, admin: User = Depe
                 previous.status = "superseded"
                 if previous.public_key:
                     stale_keys.append(previous.public_key)
+                if previous.private_key:
+                    stale_keys.append(previous.private_key)
+                    previous.private_key = None
                 previous.public_key = previous.public_url = None
+                # The partial unique index permits only one approved model;
+                # flush the old status before approving its replacement.
+                db.flush()
             model.status = "approved"
             model.public_key = new_public.storage_key
             model.public_url = storage.public_url(new_public.storage_key)

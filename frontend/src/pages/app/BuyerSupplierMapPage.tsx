@@ -29,7 +29,7 @@ export function BuyerSupplierMapPage() {
         <div className="grid gap-5 lg:grid-cols-[360px_minmax(0,1fr)]">
           <aside className="order-2 lg:order-1 rounded-[24px] bg-[#F8F9FA] p-4" aria-label="Liste des fournisseurs vérifiés">
             <h2 className="px-2 pt-2 text-base font-medium">Fournisseurs vérifiés{data ? ` (${data.total})` : ""}</h2>
-            <p className="px-2 mt-2 mb-4 text-xs leading-relaxed text-[#64748B]">Cette liste couvre tout le Maroc. Les positions exactes ne sont pas encore disponibles.</p>
+            <p className="px-2 mt-2 mb-4 text-xs leading-relaxed text-[#64748B]">Cette liste couvre tout le Maroc. La carte affiche uniquement les positions confirmées et approuvées par les fournisseurs.</p>
             <div aria-live="polite" className="space-y-3">
               {isLoading && <p className="p-4 text-sm text-[#64748B]" role="status">Chargement des fournisseurs…</p>}
               {isError && <div className="p-4 space-y-3"><p role="alert" className="text-sm">Impossible de charger les fournisseurs.</p><Button variant="outline" onClick={() => void refetch()}>Réessayer la liste</Button></div>}
