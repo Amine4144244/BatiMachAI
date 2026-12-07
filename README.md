@@ -24,6 +24,12 @@ uv pip install -e ".[dev]"
 - Health check: `http://localhost:8000/api/health`
 - Tests: `.venv\Scripts\python.exe -m pytest -v`
 
+For building model generation, run the worker in a second terminal from `backend/`:
+```powershell
+.venv\Scripts\python.exe -m app.workers.building_models
+```
+The API saves generation requests as queued jobs. The worker creates a private GLB; an admin then reviews it at `/admin/building-models` before it appears on the buyer map. Uploading photos alone does not start generation.
+
 ### 4. Frontend (React + Vite)
 ```bash
 cd frontend

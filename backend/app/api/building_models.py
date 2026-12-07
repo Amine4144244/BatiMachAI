@@ -14,7 +14,7 @@ from app.api.building_photos import _owner_supplier
 from app.api.deps import get_current_user, require_admin, require_supplier
 from app.core.database import get_db
 from app.core.rate_limit import enforce_rate_limit
-from app.models.catalogue import Supplier, SupplierBuildingModel, SupplierMember
+from app.models.catalogue import Supplier, SupplierBuildingModel, SupplierMember, VerificationStatus
 from app.models.identity import User, UserRole
 from app.models.operations import AuditLog
 from app.services.building_model_jobs import enqueue_model, inputs_current
@@ -31,7 +31,8 @@ class ModelSpec(BaseModel):
     depth_m: float = Field(default=24, ge=5, le=150, allow_inf_nan=False)
     height_m: float = Field(default=6.5, ge=3, le=30, allow_inf_nan=False)
     accent: Literal["orange", "blue", "green", "red", "neutral"] = "orange"
-    front_style: Literal["storefront", "warehouse"] = "storefront"
+    front_style: Literal["storefront", "warehouse", "warehouse_showroom"] = "storefront"
+    sign_text: str = Field(default="", max_length=60)
     front_bearing_deg: float = Field(default=0, ge=0, lt=360, allow_inf_nan=False)
 
 
@@ -167,3 +168,22 @@ def preview_model(model_id: uuid.UUID, user: User = Depends(get_current_user), d
             raise HTTPException(403, "Accès refusé à ce modèle.")
     return StreamingResponse(storage.open_stream(model.private_key), media_type="model/gltf-binary",
                              headers={"Cache-Control": "private, no-store", "Content-Disposition": "attachment; filename=building-model.glb"})
+
+
+@preview_router.get("/{model_id}/public")
+def public_model(model_id: uuid.UUID, db: Session = Depends(get_db),
+                 storage: StorageService = Depends(get_storage_service)):
+    row = db.execute(select(SupplierBuildingModel, Supplier).join(
+        Supplier, Supplier.id == SupplierBuildingModel.supplier_id,
+    ).where(SupplierBuildingModel.id == model_id)).first()
+    if not row:
+        raise HTTPException(404, "Modèle indisponible.")
+    model, supplier = row
+    if (model.status != "approved" or not model.public_key
+            or model.source_consent_at != supplier.building_photo_consent_at
+            or not supplier.is_active or supplier.verification_status != VerificationStatus.VERIFIED
+            or supplier.location_review_status != "approved" or supplier.location_consent_at is None
+            or supplier.location_withdrawn_at is not None):
+        raise HTTPException(404, "Modèle indisponible.")
+    return StreamingResponse(storage.open_stream(model.public_key), media_type="model/gltf-binary",
+                             headers={"Cache-Control": "no-store"})

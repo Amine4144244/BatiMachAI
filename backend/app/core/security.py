@@ -99,7 +99,12 @@ def verify_verification_otp(user_id: uuid.UUID, code: str, expected_hash: str) -
 
 @lru_cache(maxsize=4)
 def _get_neon_jwks_client(jwks_url: str) -> jwt.PyJWKClient:
-    return jwt.PyJWKClient(jwks_url, cache_keys=True, lifespan=3600)
+    return jwt.PyJWKClient(
+        jwks_url,
+        cache_keys=True,
+        lifespan=3600,
+        headers={"User-Agent": "BatiMatch-API/1.0"},
+    )
 
 
 def verify_neon_auth_token(token: str) -> dict:
@@ -116,6 +121,7 @@ def verify_neon_auth_token(token: str) -> dict:
         token,
         signing_key.key,
         algorithms=["EdDSA", "RS256", "ES256"],
+        leeway=30,
         options={"verify_aud": False},
     )
 

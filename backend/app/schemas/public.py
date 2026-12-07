@@ -113,6 +113,7 @@ class SupplierDetailPublic(BaseModel):
     email: str | None
     website: str | None
     logo_url: str | None = None
+    building_image_url: str | None = None
     verification_status: VerificationStatus
     is_verified: bool
     payment_terms: str | None

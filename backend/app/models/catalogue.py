@@ -74,6 +74,9 @@ class Supplier(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         ForeignKey("media_files.id", ondelete="SET NULL"),
         nullable=True,
     )
+    building_image_file_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("media_files.id", ondelete="SET NULL"), nullable=True,
+    )
     verification_status: Mapped[VerificationStatus] = mapped_column(
         Enum(
             VerificationStatus,

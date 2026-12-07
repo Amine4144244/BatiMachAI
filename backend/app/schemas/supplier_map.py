@@ -16,6 +16,7 @@ class SupplierMapPoint(BaseModel):
     longitude: float
     location_precision: Literal["exact", "approximate"]
     location_label: str
+    building_image_url: str | None = None
     model_url: str | None = None
     model_bearing_deg: float | None = None
 

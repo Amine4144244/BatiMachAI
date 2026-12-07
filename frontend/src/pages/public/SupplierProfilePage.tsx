@@ -189,6 +189,11 @@ export function SupplierProfilePage() {
                 </div>
               </div>
 
+              {supplier.building_image_url && <figure className="mt-8 overflow-hidden rounded-[18px] bg-[#F8F9FA] ring-1 ring-[rgba(12,6,0,0.08)]">
+                <img src={supplier.building_image_url} alt={`Image de présentation de ${supplier.name}`} className="aspect-[16/7] w-full object-cover" />
+                <figcaption className="px-4 py-2 text-xs text-[#64748B]">Image de présentation fournie par le fournisseur</figcaption>
+              </figure>}
+
               {/* 4-column flat hairline KPI strip */}
               <div className="mt-10 grid grid-cols-2 gap-3.5 sm:grid-cols-4">
                 <div className="rounded-[14px] bg-[#F8F9FA] p-4 ring-1 ring-[rgba(12,6,0,0.08)]">

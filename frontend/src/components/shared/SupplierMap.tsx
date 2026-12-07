@@ -12,6 +12,7 @@ interface SupplierPoint {
   id: string; name: string; slug: string; city: string; categories: string[];
   latitude: number; longitude: number; location_precision: "exact" | "approximate";
   location_label: string; model_url: string | null; model_bearing_deg: number | null;
+  building_image_url: string | null;
 }
 interface SupplierCluster { id: string; latitude: number; longitude: number; count: number }
 interface MapResponse { mode: "points" | "clusters"; total: number; items: SupplierPoint[]; clusters: SupplierCluster[] }
@@ -105,7 +106,7 @@ export function SupplierMap() {
       (map.getSource(CLUSTERS) as GeoJSONSource | undefined)?.setData(features(result.clusters));
       setSelected((current) => {
         const next = result.items.find((point) => point.id === current?.id);
-        return next && current && next.model_url === current.model_url ? current : next ?? null;
+        return next && current && next.model_url === current.model_url && next.building_image_url === current.building_image_url ? current : next ?? null;
       });
     }).catch(() => {
       if (controller.signal.aborted) return;
@@ -248,6 +249,7 @@ export function SupplierMap() {
       </div>}
       {selected && <div className="absolute bottom-3 left-3 right-3 max-w-sm rounded-xl bg-white p-4 shadow-lg ring-1 ring-black/10" aria-live="polite">
         <button className="absolute right-3 top-2 text-lg" aria-label="Fermer le fournisseur sélectionné" onClick={() => setSelected(null)}>×</button>
+        {selected.building_image_url && <img src={selected.building_image_url} alt={`Image de présentation de ${selected.name}`} className="mb-3 h-36 w-full rounded-lg object-cover" loading="lazy" />}
         <p className="font-medium text-[#0C0600] pr-6">{selected.name}</p>
         <p className="mt-1 text-xs text-[#64748B]">{selected.city} · {selected.location_label} · Position {selected.location_precision === "approximate" ? "approximative" : "confirmée"}</p>
         <p className="mt-2 text-xs text-[#64748B]">{selected.categories.join(" · ") || "Fournisseur vérifié"}</p>

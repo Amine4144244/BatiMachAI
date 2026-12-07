@@ -1,5 +1,7 @@
 from datetime import datetime, timedelta, timezone
 from io import BytesIO
+import json
+import struct
 import uuid
 
 import pytest
@@ -23,9 +25,22 @@ def test_procedural_variants_are_bounded_glbs():
     basic = {"width_m": 18, "depth_m": 24, "height_m": 6.5, "accent": "orange"}
     storefront = build_glb({**basic, "front_style": "storefront"})
     warehouse = build_glb({**basic, "front_style": "warehouse"})
-    assert storefront != warehouse
+    showroom = build_glb({**basic, "front_style": "warehouse_showroom",
+                          "sign_text": "Metro Builders & Construction Supply"})
+    assert len({storefront, warehouse, showroom}) == 3
     validate_model_glb(storefront)
     validate_model_glb(warehouse)
+    validate_model_glb(showroom)
+    json_size = struct.unpack_from("<I", showroom, 12)[0]
+    document = json.loads(showroom[20:20 + json_size])
+    nodes = {node["name"]: node for node in document["nodes"]}
+    assert {"front_metal_cladding", "sign_panel", "glass_showroom", "entrance_canopy", "right_rear_loading_shutter"} <= set(nodes)
+    assert nodes["left_gable_roof_plane"]["rotation"][2] > 0
+    assert nodes["right_gable_roof_plane"]["rotation"][2] < 0
+    assert "triangular_gable_ends" in nodes
+    assert "sloped_metal_roof" not in nodes
+    assert "sign_text" in nodes and document["images"][0]["mimeType"] == "image/png"
+    assert "front_fascia" not in nodes
     with pytest.raises(ValueError):
         validate_model_glb(storefront[:-1])
     with pytest.raises(ValueError):
@@ -65,7 +80,9 @@ def test_generation_review_publication_and_withdrawal(client, db_session, tmp_pa
     assert requested.status_code == 202
     model_id = requested.json()["id"]
     model_uuid = uuid.UUID(model_id)
+    public_path = f"/api/building-models/{model_id}/public"
     assert requested.json()["status"] == "queued" and requested.json()["public_url"] is None
+    assert client.get(public_path).status_code == 404
     assert client.post(MODELS, headers=owner, json={"width_m": 20, "depth_m": 30, "height_m": 7, "accent": "blue", "front_bearing_deg": 90}).json()["id"] == model_id
     assert client.post(MODELS, headers=owner, json={"front_bearing_deg": 360}).status_code == 422
     assert client.get("/api/admin/building-models", headers=buyer).status_code == 403
@@ -101,18 +118,22 @@ def test_generation_review_publication_and_withdrawal(client, db_session, tmp_pa
     assert approved.status_code == 200 and approved.json()["public_url"]
     assert db_session.get(SupplierBuildingModel, model_uuid).public_key.startswith("public/")
     after = client.get(map_path, headers=buyer).json()
-    assert next(p for p in after["items"] if p["id"] == str(supplier.id))["model_url"] == approved.json()["public_url"]
+    assert next(p for p in after["items"] if p["id"] == str(supplier.id))["model_url"] == public_path
     assert next(p for p in after["items"] if p["id"] == str(supplier.id))["model_bearing_deg"] == 90
+    public = client.get(public_path)
+    assert public.status_code == 200 and public.headers["content-type"] == "model/gltf-binary"
+    validate_model_glb(public.content)
     assert client.post(f"/api/admin/building-models/{model_id}/review", headers=admin,
                        json={"action": "approve"}).status_code == 409
     old_public_key = db_session.get(SupplierBuildingModel, model_uuid).public_key
     replacement_id = client.post(MODELS, headers=owner, json={"accent": "green"}).json()["id"]
-    assert next(p for p in client.get(map_path, headers=buyer).json()["items"] if p["id"] == str(supplier.id))["model_url"] == approved.json()["public_url"]
+    assert next(p for p in client.get(map_path, headers=buyer).json()["items"] if p["id"] == str(supplier.id))["model_url"] == public_path
     assert process_one(db_session, storage)
     assert client.post(f"/api/admin/building-models/{replacement_id}/review", headers=admin,
                        json={"action": "approve"}).status_code == 200
     assert db_session.get(SupplierBuildingModel, model_uuid).status == "superseded"
     assert not (tmp_path / old_public_key).exists()
+    assert client.get(public_path).status_code == 404
     public_key = db_session.get(SupplierBuildingModel, uuid.UUID(replacement_id)).public_key
     replaced = client.put(f"{PHOTOS}/front", headers=owner,
                           files={"file": ("front.jpg", photo(8), "image/jpeg")})
@@ -120,6 +141,7 @@ def test_generation_review_publication_and_withdrawal(client, db_session, tmp_pa
     assert db_session.get(SupplierBuildingModel, uuid.UUID(replacement_id)).status == "withdrawn"
     assert not (tmp_path / public_key).exists()
     assert next(p for p in client.get(map_path, headers=buyer).json()["items"] if p["id"] == str(supplier.id))["model_url"] is None
+    assert client.get(f"/api/building-models/{replacement_id}/public").status_code == 404
 
 
 def test_reject_supersede_and_stale_queue(client, db_session, tmp_path):

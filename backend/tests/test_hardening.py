@@ -109,17 +109,22 @@ def test_bounded_upload_rejects_oversize_early():
 
 
 def test_neon_engine_kwargs_and_production_settings_validation():
+    from sqlalchemy.pool import NullPool
+
     pooled = build_engine_kwargs(
         "postgresql+psycopg://user:pass@ep-cool-123-pooler.eu-central-1.aws.neon.tech/db?sslmode=require"
     )
     assert pooled["connect_args"]["prepare_threshold"] is None
     assert pooled["connect_args"]["connect_timeout"] == 10
-    assert pooled["pool_recycle"] == 300
+    assert pooled["poolclass"] is NullPool
+    assert "pool_size" not in pooled
 
     direct = build_engine_kwargs(
         "postgresql+psycopg://user:pass@ep-cool-123.eu-central-1.aws.neon.tech/db?sslmode=require"
     )
     assert "prepare_threshold" not in direct["connect_args"]
+    assert direct["pool_size"] == 5
+    assert direct["pool_recycle"] == 300
 
     with pytest.raises(ValueError):
         Settings(

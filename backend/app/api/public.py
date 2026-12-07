@@ -259,7 +259,8 @@ def get_supplier_by_slug(slug: str, db: Session = Depends(get_db)):
         )
 
     active_products = [p for p in supplier.products if p.is_active]
-    media_urls = load_media_urls(db, [supplier.logo_file_id, *(p.image_file_id for p in active_products)])
+    media_urls = load_media_urls(db, [supplier.logo_file_id, supplier.building_image_file_id,
+                                      *(p.image_file_id for p in active_products)])
     categories_map: dict[str, Category] = {}
     for p in active_products:
         if p.category and p.category.slug not in categories_map:
@@ -278,6 +279,7 @@ def get_supplier_by_slug(slug: str, db: Session = Depends(get_db)):
         email=supplier.email,
         website=supplier.website,
         logo_url=media_urls.get(supplier.logo_file_id) if supplier.logo_file_id else None,
+        building_image_url=media_urls.get(supplier.building_image_file_id) if supplier.building_image_file_id else None,
         verification_status=supplier.verification_status,
         is_verified=supplier.verification_status == VerificationStatus.VERIFIED,
         payment_terms=supplier.payment_terms,

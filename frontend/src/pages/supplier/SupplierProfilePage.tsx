@@ -33,6 +33,8 @@ interface ProfileData {
   website: string | null;
   logo_file_id: string | null;
   logo_url: string | null;
+  building_image_file_id: string | null;
+  building_image_url: string | null;
   verification_status: string;
   verification_notes: string | null;
   payment_terms: string | null;
@@ -70,6 +72,10 @@ export function SupplierProfilePage() {
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [logoError, setLogoError] = useState<string | null>(null);
+  const [buildingImageFileId, setBuildingImageFileId] = useState<string | null>(null);
+  const [buildingImageUrl, setBuildingImageUrl] = useState<string | null>(null);
+  const [uploadingBuildingImage, setUploadingBuildingImage] = useState(false);
+  const [buildingImageError, setBuildingImageError] = useState<string | null>(null);
   const [docType, setDocType] = useState("rc");
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -90,6 +96,8 @@ export function SupplierProfilePage() {
     setZones(data.delivery_zones);
     setLogoFileId(data.logo_file_id);
     setLogoUrl(data.logo_url);
+    setBuildingImageFileId(data.building_image_file_id);
+    setBuildingImageUrl(data.building_image_url);
   }, [data]);
 
   const saveMutation = useMutation({
@@ -109,6 +117,7 @@ export function SupplierProfilePage() {
           payment_terms: paymentTerms || null,
           business_hours: businessHours || null,
           logo_file_id: logoFileId,
+          building_image_file_id: buildingImageFileId,
           delivery_zones: zones.filter((z) => z.city.trim()),
         }),
       }),
@@ -116,6 +125,8 @@ export function SupplierProfilePage() {
       queryClient.setQueryData(["supplier", "profile"], updated);
       setLogoFileId(updated.logo_file_id);
       setLogoUrl(updated.logo_url);
+      setBuildingImageFileId(updated.building_image_file_id);
+      setBuildingImageUrl(updated.building_image_url);
       setSavedNotice("Profil, logo et zones de livraison enregistrés.");
     },
   });
@@ -138,6 +149,25 @@ export function SupplierProfilePage() {
       setLogoError(err instanceof Error ? err.message : "Échec du téléversement du logo.");
     } finally {
       setUploadingLogo(false);
+    }
+  };
+
+  const handleUploadBuildingImage = async (file: File) => {
+    setBuildingImageError(null);
+    setUploadingBuildingImage(true);
+    try {
+      const formData = new FormData();
+      formData.append("purpose", "supplier_building_cover");
+      formData.append("file", file);
+      const uploaded = await apiFetch<{ id: string; url: string }>("/api/files/upload", {
+        method: "POST", body: formData,
+      });
+      setBuildingImageFileId(uploaded.id);
+      setBuildingImageUrl(uploaded.url);
+    } catch (err) {
+      setBuildingImageError(err instanceof Error ? err.message : "Échec du téléversement de l’image.");
+    } finally {
+      setUploadingBuildingImage(false);
     }
   };
 
@@ -271,6 +301,22 @@ export function SupplierProfilePage() {
                         </button>
                       )}
                     </div>
+                  </div>
+
+                  <div className="rounded-xl bg-tint p-3.5 ring-1 ring-black/[0.06] space-y-3">
+                    <div className="text-xs font-semibold text-[#0C0600]">Image publique de présentation</div>
+                    <p className="text-[11px] text-muted">Affichée sur la carte et la fiche fournisseur. Les photos utilisées pour le modèle 3D restent privées.</p>
+                    {buildingImageUrl && <img src={buildingImageUrl} alt="Aperçu du bâtiment" className="h-40 w-full rounded-lg object-cover" />}
+                    <div className="flex items-center gap-3">
+                      <label className="cursor-pointer rounded-lg border border-[#DCDCDC] bg-white px-3 py-2 text-xs">
+                        {uploadingBuildingImage ? "Envoi..." : buildingImageUrl ? "Changer l’image" : "Ajouter une image"}
+                        <input type="file" accept=".png,.jpg,.jpeg,.webp" disabled={uploadingBuildingImage} className="hidden"
+                          onChange={(event) => { const file = event.target.files?.[0]; if (file) void handleUploadBuildingImage(file); event.target.value = ""; }} />
+                      </label>
+                      {buildingImageUrl && <button type="button" className="text-xs text-error underline" onClick={() => { setBuildingImageFileId(null); setBuildingImageUrl(null); }}>Retirer</button>}
+                    </div>
+                    {buildingImageError && <p role="alert" className="text-xs text-error">{buildingImageError}</p>}
+                    {buildingImageFileId !== data.building_image_file_id && <p className="text-xs text-[#EB7215]">Cliquez sur « Enregistrer le profil » pour publier ce changement.</p>}
                   </div>
 
                   <div className="grid gap-4 sm:grid-cols-2">

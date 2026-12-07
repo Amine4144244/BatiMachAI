@@ -12,7 +12,7 @@ from fastapi import HTTPException, status
 
 from app.core.config import get_settings
 
-PUBLIC_PURPOSES = {"product_image", "supplier_logo"}
+PUBLIC_PURPOSES = {"product_image", "supplier_logo", "supplier_building_cover"}
 PRIVATE_PURPOSES = {"supplier_doc", "rfq_attachment", "supplier_building_photo"}
 ALLOWED_PURPOSES = PUBLIC_PURPOSES | PRIVATE_PURPOSES
 

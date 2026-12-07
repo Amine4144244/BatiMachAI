@@ -346,6 +346,12 @@ def exchange_neon_auth(
     try:
         claims = verify_neon_auth_token(payload.token)
     except (jwt.PyJWTError, ValueError) as exc:
+        logger.warning(
+            "Neon Auth JWT verification failed (%s: %s, segments=%d)",
+            type(exc).__name__,
+            exc,
+            len(payload.token.split(".")),
+        )
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Jeton Neon Auth invalide ou expiré.",

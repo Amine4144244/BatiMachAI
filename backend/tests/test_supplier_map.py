@@ -5,7 +5,7 @@ from sqlalchemy import select
 
 from app.core.security import create_access_token
 from app.models.catalogue import Category, Product, Supplier, SupplierDeliveryZone, VerificationStatus
-from app.models.identity import User
+from app.models.identity import MediaFile, User
 
 
 BOUNDS = {"west": -10, "south": 30, "east": -5, "north": 36}
@@ -39,6 +39,19 @@ def test_map_requires_buyer_and_bounds(client, db_session):
     assert response.json()["clusters"] == []
     assert response.json()["total"] == 0
     assert response.headers["cache-control"] == "private, no-store"
+
+
+def test_map_exposes_only_public_building_cover(client, db_session):
+    visible = supplier(db_session, "Cover supplier")
+    public_image = MediaFile(purpose="supplier_building_cover", is_public=True,
+                             original_filename="cover.jpg", storage_key="public/supplier_building_cover/cover.jpg",
+                             mime_type="image/jpeg", size_bytes=100, url="https://example.test/cover.jpg")
+    db_session.add(public_image)
+    db_session.flush()
+    visible.building_image_file_id = public_image.id
+    db_session.flush()
+    result = client.get("/api/suppliers/map", params=BOUNDS, headers=headers(db_session)).json()
+    assert result["items"][0]["building_image_url"] == public_image.url
 
 
 @pytest.mark.parametrize("changes", [

@@ -66,6 +66,7 @@ class SupplierProfileUpdateRequest(BaseModel):
     payment_terms: str | None = Field(default=None, max_length=255)
     business_hours: str | None = Field(default=None, max_length=255)
     logo_file_id: uuid.UUID | None = None
+    building_image_file_id: uuid.UUID | None = None
     delivery_zones: list[DeliveryZoneInput] = Field(default_factory=list)
 
 
@@ -99,6 +100,8 @@ class SupplierProfileResponse(BaseModel):
     website: str | None
     logo_file_id: uuid.UUID | None
     logo_url: str | None
+    building_image_file_id: uuid.UUID | None
+    building_image_url: str | None
     verification_status: VerificationStatus
     verification_notes: str | None
     payment_terms: str | None

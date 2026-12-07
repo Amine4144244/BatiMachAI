@@ -168,6 +168,7 @@ export interface SupplierDetailPublic {
   email: string | null;
   website: string | null;
   logo_url: string | null;
+  building_image_url: string | null;
   verification_status: string;
   is_verified: boolean;
   payment_terms: string | null;

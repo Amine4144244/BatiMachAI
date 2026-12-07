@@ -1,6 +1,7 @@
 from collections.abc import Generator
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+from sqlalchemy.pool import NullPool
 
 from app.core.config import get_settings
 
@@ -14,6 +15,9 @@ def build_engine_kwargs(database_url: str) -> dict:
     if "-pooler" in database_url:
         # PgBouncer transaction pooling rejects psycopg3 server-side prepared statements.
         connect_args["prepare_threshold"] = None
+        # Neon already pools connections; a second, fixed-size QueuePool can
+        # exhaust during concurrent requests and time out before SQL runs.
+        return {"poolclass": NullPool, "connect_args": connect_args}
     return {
         "pool_pre_ping": True,
         "pool_recycle": 300,

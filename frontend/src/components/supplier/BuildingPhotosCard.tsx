@@ -43,7 +43,7 @@ export function BuildingPhotosCard() {
   const query = useQuery({ queryKey, queryFn: () => apiFetch<Collection>(path), enabled: user?.role === "supplier" });
   const modelsKey = ["supplier", "building-models", user?.id];
   const models = useQuery({ queryKey: modelsKey, queryFn: () => apiFetch<BuildingModel[]>("/api/supplier/building-models"), enabled: user?.role === "supplier", refetchInterval: (q) => q.state.data?.some((model) => ["queued", "processing"].includes(model.status)) ? 5000 : false });
-  const [size, setSize] = useState({ width_m: 18, depth_m: 24, height_m: 6.5, accent: "orange", front_style: "storefront", front_bearing_deg: 0 });
+  const [size, setSize] = useState({ width_m: 18, depth_m: 24, height_m: 6.5, accent: "orange", front_style: "storefront", sign_text: "", front_bearing_deg: 0 });
   const [consent, setConsent] = useState(false);
   const [notice, setNotice] = useState("");
   const [localError, setLocalError] = useState("");
@@ -106,7 +106,8 @@ export function BuildingPhotosCard() {
           <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-6">
             {([ ["width_m", "Largeur (m)"], ["depth_m", "Profondeur (m)"], ["height_m", "Hauteur (m)"] ] as const).map(([field, label]) => <label key={field} className="text-xs">{label}<input type="number" min={field === "height_m" ? 3 : 5} max={field === "height_m" ? 30 : field === "width_m" ? 100 : 150} step="0.5" value={size[field]} onChange={(event) => setSize((s) => ({ ...s, [field]: Number(event.target.value) }))} className="mt-1 w-full rounded-lg border border-black/15 p-2" /></label>)}
             <label className="text-xs">Couleur d’accent<select value={size.accent} onChange={(event) => setSize((s) => ({ ...s, accent: event.target.value }))} className="mt-1 w-full rounded-lg border border-black/15 p-2"><option value="orange">Orange</option><option value="blue">Bleu</option><option value="green">Vert</option><option value="red">Rouge</option><option value="neutral">Neutre</option></select></label>
-            <label className="text-xs">Façade<select value={size.front_style} onChange={(event) => setSize((s) => ({ ...s, front_style: event.target.value }))} className="mt-1 w-full rounded-lg border border-black/15 p-2"><option value="storefront">Vitrine</option><option value="warehouse">Entrepôt</option></select></label>
+            <label className="text-xs">Façade<select value={size.front_style} onChange={(event) => setSize((s) => ({ ...s, front_style: event.target.value }))} className="mt-1 w-full rounded-lg border border-black/15 p-2"><option value="storefront">Vitrine simple</option><option value="warehouse">Entrepôt avec portes</option><option value="warehouse_showroom">Entrepôt à toit triangulaire, vitrine et enseigne</option></select></label>
+            {size.front_style === "warehouse_showroom" && <label className="text-xs sm:col-span-2">Texte de l’enseigne<input type="text" maxLength={60} value={size.sign_text} onChange={(event) => setSize((s) => ({ ...s, sign_text: event.target.value }))} placeholder="Nom affiché sur la façade" className="mt-1 w-full rounded-lg border border-black/15 p-2" /></label>}
             <label className="text-xs">Direction de la façade (°)<input type="number" min="0" max="359" step="1" value={size.front_bearing_deg} onChange={(event) => setSize((s) => ({ ...s, front_bearing_deg: Number(event.target.value) }))} className="mt-1 w-full rounded-lg border border-black/15 p-2" /><span className="mt-1 block text-muted">0° nord, 90° est</span></label>
           </div>
           <Button type="button" disabled={generate.isPending || models.data?.some((model) => ["queued", "processing", "needs_review"].includes(model.status))} onClick={() => generate.mutate()}>Demander le modèle</Button>

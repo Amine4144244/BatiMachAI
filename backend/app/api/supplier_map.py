@@ -9,6 +9,7 @@ from app.core.database import get_db
 from app.models.catalogue import Category, Product, Supplier, SupplierBuildingModel, SupplierDeliveryZone, VerificationStatus
 from app.models.identity import User, UserRole
 from app.schemas.supplier_map import SupplierMapCluster, SupplierMapPoint, SupplierMapResponse
+from app.services.media import load_media_urls
 
 router = APIRouter(prefix="/api/suppliers", tags=["supplier-map"])
 
@@ -106,6 +107,7 @@ def list_supplier_map(
         return SupplierMapResponse(mode="clusters", **result)
 
     suppliers = db.scalars(stmt.order_by(Supplier.name, Supplier.id).limit(limit)).all()
+    building_images = load_media_urls(db, [s.building_image_file_id for s in suppliers])
     categories: dict = {supplier.id: [] for supplier in suppliers}
     model_data: dict = {}
     if suppliers:
@@ -117,18 +119,19 @@ def list_supplier_map(
         ).all()
         for supplier_id, name in pairs:
             categories[supplier_id].append(name)
-        model_data = {supplier_id: (url, spec.get("front_bearing_deg", 0))
-            for supplier_id, url, spec in db.execute(select(
-                SupplierBuildingModel.supplier_id, SupplierBuildingModel.public_url, SupplierBuildingModel.spec)
+        model_data = {supplier_id: (model_id, spec.get("front_bearing_deg", 0))
+            for supplier_id, model_id, spec in db.execute(select(
+                SupplierBuildingModel.supplier_id, SupplierBuildingModel.id, SupplierBuildingModel.spec)
             .join(Supplier, Supplier.id == SupplierBuildingModel.supplier_id)
             .where(SupplierBuildingModel.supplier_id.in_(categories), SupplierBuildingModel.status == "approved",
                    SupplierBuildingModel.source_consent_at == Supplier.building_photo_consent_at,
-                   SupplierBuildingModel.public_url.is_not(None))).all()}
+                   SupplierBuildingModel.public_key.is_not(None))).all()}
     result["items"] = [SupplierMapPoint(
         id=s.id, name=s.name, slug=s.slug, city=s.city, supplier_type=s.supplier_type,
         categories=categories[s.id], latitude=s.latitude, longitude=s.longitude,
         location_precision=s.location_precision, location_label=s.location_label,
-        model_url=model_data[s.id][0] if s.id in model_data else None,
+        building_image_url=building_images.get(s.building_image_file_id) if s.building_image_file_id else None,
+        model_url=f"/api/building-models/{model_data[s.id][0]}/public" if s.id in model_data else None,
         model_bearing_deg=model_data[s.id][1] if s.id in model_data else None,
     ) for s in suppliers]
     return SupplierMapResponse(mode="points", **result)

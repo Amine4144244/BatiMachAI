@@ -260,7 +260,8 @@ def get_supplier_overview(
 
 
 def _build_profile_response(db: Session, sup: Supplier) -> SupplierProfileResponse:
-    logo_url = load_media_urls(db, [sup.logo_file_id]).get(sup.logo_file_id) if sup.logo_file_id else None
+    public_media = load_media_urls(db, [sup.logo_file_id, sup.building_image_file_id])
+    logo_url = public_media.get(sup.logo_file_id) if sup.logo_file_id else None
 
     doc_file_ids = [d.media_file_id for d in sup.documents]
     media_map: dict[uuid.UUID, MediaFile] = {}
@@ -300,6 +301,8 @@ def _build_profile_response(db: Session, sup: Supplier) -> SupplierProfileRespon
         website=sup.website,
         logo_file_id=sup.logo_file_id,
         logo_url=logo_url,
+        building_image_file_id=sup.building_image_file_id,
+        building_image_url=public_media.get(sup.building_image_file_id) if sup.building_image_file_id else None,
         verification_status=sup.verification_status,
         verification_notes=sup.verification_notes,
         payment_terms=sup.payment_terms,
@@ -371,6 +374,7 @@ def update_supplier_profile(
 ):
     sup = _resolve_supplier(db, current_user)
     old_logo_id = sup.logo_file_id
+    old_building_image_id = sup.building_image_file_id
     sup.name = payload.name.strip()
     sup.description = payload.description.strip() if payload.description else None
     sup.supplier_type = payload.supplier_type.strip()
@@ -394,6 +398,15 @@ def update_supplier_profile(
     else:
         sup.logo_file_id = None
 
+    if "building_image_file_id" in payload.model_fields_set:
+        if payload.building_image_file_id:
+            sup.building_image_file_id = _validate_public_media(
+                db, payload.building_image_file_id, "supplier_building_cover", current_user,
+                existing_media_id=sup.building_image_file_id,
+            )
+        else:
+            sup.building_image_file_id = None
+
     # Replace delivery zones
     for z in list(sup.delivery_zones):
         db.delete(z)
@@ -415,10 +428,17 @@ def update_supplier_profile(
         if old_logo_id and old_logo_id != sup.logo_file_id
         else None
     )
+    stale_building_image_key = (
+        collect_unused_media_key(db, old_building_image_id)
+        if old_building_image_id and old_building_image_id != sup.building_image_file_id
+        else None
+    )
 
     db.commit()
     if stale_logo_key:
         storage.delete(stale_logo_key)
+    if stale_building_image_key:
+        storage.delete(stale_building_image_key)
     refreshed = _resolve_supplier(db, current_user)
     return _build_profile_response(db, refreshed)
 

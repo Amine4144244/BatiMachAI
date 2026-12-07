@@ -159,6 +159,12 @@ def test_supplier_logo_and_product_image_uploads(client):
     )
     assert logo_up.status_code == 201
     logo_data = logo_up.json()
+    cover_up = client.post(
+        "/api/files/upload", data={"purpose": "supplier_building_cover"},
+        files={"file": ("building.png", png_bytes, "image/png")}, headers=atlas_headers,
+    )
+    assert cover_up.status_code == 201
+    cover_data = cover_up.json()
 
     # Fetch current profile and attach logo
     profile_res = client.get("/api/supplier/profile", headers=atlas_headers)
@@ -181,17 +187,20 @@ def test_supplier_logo_and_product_image_uploads(client):
             "payment_terms": profile["payment_terms"],
             "business_hours": profile["business_hours"],
             "logo_file_id": logo_data["id"],
+            "building_image_file_id": cover_data["id"],
             "delivery_zones": profile["delivery_zones"],
         },
     )
     assert update_res.status_code == 200
     assert update_res.json()["logo_file_id"] == logo_data["id"]
     assert update_res.json()["logo_url"] == logo_data["url"]
+    assert update_res.json()["building_image_url"] == cover_data["url"]
 
     # Public supplier detail exposes logo_url
     public_sup = client.get(f"/api/public/suppliers/{profile['slug']}")
     assert public_sup.status_code == 200
     assert public_sup.json()["logo_url"] == logo_data["url"]
+    assert public_sup.json()["building_image_url"] == cover_data["url"]
 
     # Upload product image & create product with image_file_id
     prod_img_up = client.post(
