@@ -1,6 +1,7 @@
 import uuid
 from datetime import datetime
 from decimal import Decimal
+from typing import Literal
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 from app.models.catalogue import AvailabilityStatus, VerificationStatus
@@ -100,6 +101,15 @@ class PaginatedMaterialsResponse(BaseModel):
     page_size: int
 
 
+class SupplierProfileMap(BaseModel):
+    latitude: float
+    longitude: float
+    location_label: str
+    location_precision: Literal["exact", "approximate"]
+    model_url: str
+    model_bearing_deg: float
+
+
 class SupplierDetailPublic(BaseModel):
     id: uuid.UUID
     name: str
@@ -114,6 +124,7 @@ class SupplierDetailPublic(BaseModel):
     website: str | None
     logo_url: str | None = None
     building_image_url: str | None = None
+    building_map: SupplierProfileMap | None = None
     verification_status: VerificationStatus
     is_verified: bool
     payment_terms: str | None

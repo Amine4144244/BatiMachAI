@@ -19,6 +19,7 @@ import CountUp from "@/components/CountUp";
 import RubberSegment from "@/components/RubberSegment";
 import { PublicLayout } from "@/components/layout/PublicLayout";
 import { EditorialPillButton } from "@/components/shared/EditorialPrimitives";
+import { SupplierProfileMiniMap } from "@/components/shared/SupplierProfileMiniMap";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -161,6 +162,10 @@ export function SupplierProfilePage() {
                     </div>
 
                     <h1 className="ed-h-l mt-1.5 text-[#0C0600]">{supplier.name}</h1>
+                    {supplier.building_map && <a href="#supplier-location" className="mt-2 inline-flex items-center gap-1.5 text-sm font-medium text-[#A7510F] underline-offset-4 hover:underline">
+                      <MapPin className="h-4 w-4" aria-hidden="true" />
+                      Voir l&apos;emplacement 3D
+                    </a>}
                   </div>
                 </div>
 
@@ -189,10 +194,21 @@ export function SupplierProfilePage() {
                 </div>
               </div>
 
-              {supplier.building_image_url && <figure className="mt-8 overflow-hidden rounded-[18px] bg-[#F8F9FA] ring-1 ring-[rgba(12,6,0,0.08)]">
-                <img src={supplier.building_image_url} alt={`Image de présentation de ${supplier.name}`} className="aspect-[16/7] w-full object-cover" />
-                <figcaption className="px-4 py-2 text-xs text-[#64748B]">Image de présentation fournie par le fournisseur</figcaption>
-              </figure>}
+              {(supplier.building_image_url || supplier.is_verified) && <div className={`mt-8 grid gap-4 ${supplier.is_verified ? "lg:grid-cols-2" : ""}`}>
+                {supplier.building_map ? (
+                  <div id="supplier-location" className="scroll-mt-28">
+                    <SupplierProfileMiniMap location={supplier.building_map} name={supplier.name} />
+                  </div>
+                ) : supplier.is_verified ? (
+                  <div className="flex min-h-[320px] items-center justify-center rounded-[18px] bg-[#F8F9FA] p-6 text-center text-sm text-[#64748B] ring-1 ring-[rgba(12,6,0,0.08)]" role="status">
+                    Aucun emplacement 3D publié pour ce profil.
+                  </div>
+                ) : null}
+                {supplier.building_image_url && <figure className="overflow-hidden rounded-[18px] bg-[#F8F9FA] ring-1 ring-[rgba(12,6,0,0.08)]">
+                  <img src={supplier.building_image_url} alt={`Image de présentation de ${supplier.name}`} className="h-[320px] w-full object-cover sm:h-[380px]" />
+                  <figcaption className="px-4 py-2 text-xs text-[#64748B]">Image de présentation fournie par le fournisseur</figcaption>
+                </figure>}
+              </div>}
 
               {/* 4-column flat hairline KPI strip */}
               <div className="mt-10 grid grid-cols-2 gap-3.5 sm:grid-cols-4">

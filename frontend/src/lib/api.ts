@@ -169,6 +169,7 @@ export interface SupplierDetailPublic {
   website: string | null;
   logo_url: string | null;
   building_image_url: string | null;
+  building_map: SupplierProfileMap | null;
   verification_status: string;
   is_verified: boolean;
   payment_terms: string | null;
@@ -176,6 +177,15 @@ export interface SupplierDetailPublic {
   delivery_zones: DeliveryZonePublic[];
   categories: CategoryPublic[];
   products: ProductSummaryPublic[];
+}
+
+export interface SupplierProfileMap {
+  latitude: number;
+  longitude: number;
+  location_label: string;
+  location_precision: "exact" | "approximate";
+  model_url: string;
+  model_bearing_deg: number;
 }
 
 export interface MaterialItemPublic {

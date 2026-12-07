@@ -4,6 +4,7 @@ import { MapPin } from "lucide-react";
 import type { GeoJSONSource, Map as MapboxMap } from "mapbox-gl";
 import { Button } from "@/components/ui/Button";
 import { apiFetch } from "@/lib/api";
+import { boundedGlb } from "@/lib/modelGlb";
 import "mapbox-gl/dist/mapbox-gl.css";
 
 type MapStatus = "loading" | "ready" | "unavailable";
@@ -24,7 +25,6 @@ const MODEL_SOURCE = "supplier-selected-model-source";
 const MODEL_LAYER = "supplier-selected-model-layer";
 const MODEL_ID = "supplier-selected-model";
 const CLOSE_ZOOM = 16;
-const MAX_MODEL_BYTES = 5 * 1024 * 1024;
 
 function features(points: Array<{ id: string; longitude: number; latitude: number; count?: number }>) {
   return { type: "FeatureCollection" as const, features: points.map((point) => ({
@@ -48,31 +48,6 @@ function removeModel(map: MapboxMap) {
   if (map.getLayer(MODEL_LAYER)) map.removeLayer(MODEL_LAYER);
   if (map.getSource(MODEL_SOURCE)) map.removeSource(MODEL_SOURCE);
   if (map.hasModel(MODEL_ID)) map.removeModel(MODEL_ID);
-}
-
-async function boundedGlb(url: string, signal: AbortSignal): Promise<void> {
-  const target = new URL(url, window.location.origin);
-  if (target.protocol !== "https:" && target.origin !== window.location.origin) throw new Error("Invalid model URL");
-  const response = await fetch(target, { signal, credentials: "omit" });
-  if (!response.ok || !response.body) throw new Error("Model unavailable");
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  const reader = response.body.getReader();
-  try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > MAX_MODEL_BYTES) throw new Error("Model too large");
-      chunks.push(value);
-    }
-  } finally { reader.releaseLock(); }
-  const bytes = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
-  const view = new DataView(bytes.buffer);
-  if (size < 12 || view.getUint32(0, true) !== 0x46546c67 ||
-      view.getUint32(4, true) !== 2 || view.getUint32(8, true) !== size) throw new Error("Invalid GLB");
 }
 
 export function SupplierMap() {

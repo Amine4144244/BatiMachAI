@@ -15,6 +15,7 @@ from app.models.catalogue import (
     Category,
     Product,
     Supplier,
+    SupplierBuildingModel,
     SupplierDeliveryZone,
     SupplierMember,
     VerificationStatus,
@@ -38,6 +39,7 @@ from app.schemas.public import (
     SupplierAskRequest,
     SupplierAskResponse,
     SupplierDetailPublic,
+    SupplierProfileMap,
     SupplierSummaryPublic,
     SupplierUpgradeRequest,
 )
@@ -266,6 +268,28 @@ def get_supplier_by_slug(slug: str, db: Session = Depends(get_db)):
         if p.category and p.category.slug not in categories_map:
             categories_map[p.category.slug] = p.category
 
+    building_map = None
+    if (supplier.verification_status == VerificationStatus.VERIFIED
+            and supplier.location_review_status == "approved"
+            and supplier.location_consent_at is not None
+            and supplier.location_withdrawn_at is None
+            and supplier.latitude is not None and supplier.longitude is not None
+            and supplier.location_label and supplier.location_precision in ("exact", "approximate")):
+        model = db.scalar(select(SupplierBuildingModel).where(
+            SupplierBuildingModel.supplier_id == supplier.id,
+            SupplierBuildingModel.status == "approved",
+            SupplierBuildingModel.public_key.is_not(None),
+            SupplierBuildingModel.source_consent_at == supplier.building_photo_consent_at,
+        ))
+        if model:
+            building_map = SupplierProfileMap(
+                latitude=supplier.latitude, longitude=supplier.longitude,
+                location_label=supplier.location_label,
+                location_precision=supplier.location_precision,
+                model_url=f"/api/building-models/{model.id}/public",
+                model_bearing_deg=model.spec.get("front_bearing_deg", 0),
+            )
+
     return SupplierDetailPublic(
         id=supplier.id,
         name=supplier.name,
@@ -280,6 +304,7 @@ def get_supplier_by_slug(slug: str, db: Session = Depends(get_db)):
         website=supplier.website,
         logo_url=media_urls.get(supplier.logo_file_id) if supplier.logo_file_id else None,
         building_image_url=media_urls.get(supplier.building_image_file_id) if supplier.building_image_file_id else None,
+        building_map=building_map,
         verification_status=supplier.verification_status,
         is_verified=supplier.verification_status == VerificationStatus.VERIFIED,
         payment_terms=supplier.payment_terms,

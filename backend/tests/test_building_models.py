@@ -111,8 +111,10 @@ def test_generation_review_publication_and_withdrawal(client, db_session, tmp_pa
     supplier.location_review_status = "approved"
     db_session.commit()
     map_path = "/api/suppliers/map?west=-8&south=33&east=-7&north=34"
+    profile_path = f"/api/public/suppliers/{supplier.slug}"
     before = client.get(map_path, headers=buyer).json()
     assert next(p for p in before["items"] if p["id"] == str(supplier.id))["model_url"] is None
+    assert client.get(profile_path).json()["building_map"] is None
     approved = client.post(f"/api/admin/building-models/{model_id}/review", headers=admin,
                            json={"action": "approve", "note": "Approximation validée"})
     assert approved.status_code == 200 and approved.json()["public_url"]
@@ -120,6 +122,15 @@ def test_generation_review_publication_and_withdrawal(client, db_session, tmp_pa
     after = client.get(map_path, headers=buyer).json()
     assert next(p for p in after["items"] if p["id"] == str(supplier.id))["model_url"] == public_path
     assert next(p for p in after["items"] if p["id"] == str(supplier.id))["model_bearing_deg"] == 90
+    profile_map = client.get(profile_path).json()["building_map"]
+    assert profile_map["model_url"] == public_path
+    assert profile_map["latitude"] == supplier.latitude
+    assert profile_map["model_bearing_deg"] == 90
+    supplier.location_review_status = "pending"
+    db_session.flush()
+    assert client.get(profile_path).json()["building_map"] is None
+    supplier.location_review_status = "approved"
+    db_session.flush()
     public = client.get(public_path)
     assert public.status_code == 200 and public.headers["content-type"] == "model/gltf-binary"
     validate_model_glb(public.content)
@@ -132,6 +143,7 @@ def test_generation_review_publication_and_withdrawal(client, db_session, tmp_pa
     assert client.post(f"/api/admin/building-models/{replacement_id}/review", headers=admin,
                        json={"action": "approve"}).status_code == 200
     assert db_session.get(SupplierBuildingModel, model_uuid).status == "superseded"
+    assert client.get(profile_path).json()["building_map"]["model_url"] == f"/api/building-models/{replacement_id}/public"
     assert not (tmp_path / old_public_key).exists()
     assert client.get(public_path).status_code == 404
     public_key = db_session.get(SupplierBuildingModel, uuid.UUID(replacement_id)).public_key
@@ -141,6 +153,7 @@ def test_generation_review_publication_and_withdrawal(client, db_session, tmp_pa
     assert db_session.get(SupplierBuildingModel, uuid.UUID(replacement_id)).status == "withdrawn"
     assert not (tmp_path / public_key).exists()
     assert next(p for p in client.get(map_path, headers=buyer).json()["items"] if p["id"] == str(supplier.id))["model_url"] is None
+    assert client.get(profile_path).json()["building_map"] is None
     assert client.get(f"/api/building-models/{replacement_id}/public").status_code == 404
 
 
