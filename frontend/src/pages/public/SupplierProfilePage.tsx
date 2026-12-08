@@ -1,29 +1,28 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   ArrowLeft,
+  ArrowRight,
+  Building2,
+  ChevronDown,
+  Headphones,
   Clock,
   CreditCard,
   Mail,
   MapPin,
-  MessageSquare,
   Package,
   Phone,
   Send,
   ShieldCheck,
-  Sparkles,
   Truck,
 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import CountUp from "@/components/CountUp";
-import RubberSegment from "@/components/RubberSegment";
 import { PublicLayout } from "@/components/layout/PublicLayout";
-import { EditorialPillButton } from "@/components/shared/EditorialPrimitives";
 import { SupplierProfileMiniMap } from "@/components/shared/SupplierProfileMiniMap";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
-import { EmptyState, ErrorState, Skeleton } from "@/components/ui/StateBlocks";
+import { ErrorState, Skeleton } from "@/components/ui/StateBlocks";
 import {
   apiFetch,
   startSupplierQuoteConversation,
@@ -32,7 +31,7 @@ import {
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 
-type ProfileTab = "overview" | "products" | "zones";
+import "./SupplierProfilePage.css";
 
 interface AskResponse {
   answer: string;
@@ -44,7 +43,7 @@ export function SupplierProfilePage() {
   const { slug } = useParams<{ slug: string }>();
   const navigate = useNavigate();
   const { user } = useAuth();
-  const [tab, setTab] = useState<ProfileTab>("overview");
+  const [showAllProducts, setShowAllProducts] = useState(false);
   const [question, setQuestion] = useState("");
   const [requestingQuote, setRequestingQuote] = useState(false);
   const [quoteError, setQuoteError] = useState<string | null>(null);
@@ -64,7 +63,7 @@ export function SupplierProfilePage() {
   });
 
   const handleRequestQuote = async () => {
-    if (!supplier) return;
+    if (!supplier || requestingQuote) return;
     if (!user) {
       navigate(`/login?redirect=${encodeURIComponent(`/suppliers/${supplier.slug}`)}`);
       return;
@@ -93,7 +92,7 @@ export function SupplierProfilePage() {
 
   const handleAsk = (e: FormEvent) => {
     e.preventDefault();
-    if (!question.trim()) return;
+    if (!question.trim() || askMutation.isPending) return;
     askMutation.mutate(question.trim());
   };
 
@@ -106,400 +105,152 @@ export function SupplierProfilePage() {
         .toUpperCase()
     : "";
 
+  const supplierType = supplier?.supplier_type === "carriere" ? "Carrière" : supplier?.supplier_type.replaceAll("_", " ");
+  const visibleProducts = supplier ? (showAllProducts ? supplier.products : supplier.products.slice(0, 4)) : [];
+
   return (
     <PublicLayout>
-      <section className="border-b border-[rgba(12,6,0,0.08)] bg-white">
-        <div className="ed-wrap pt-8 pb-12 sm:pb-14">
-          <Link
-            to="/suppliers"
-            className="inline-flex items-center gap-1.5 text-[13px] font-medium text-[#64748B] hover:text-[#0C0600]"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Retour à l&apos;annuaire
-          </Link>
+      <div className="sp-page">
+        <div className="sp-wrap">
+          <Link to="/suppliers" className="sp-back"><ArrowLeft size={14} aria-hidden="true" />Retour à l&apos;annuaire</Link>
+          {isLoading && <Skeleton className="mt-6 h-80 w-full rounded-[24px]" />}
+          {isError && <ErrorState message={error instanceof Error ? error.message : "Impossible de charger ce profil."} onRetry={() => void refetch()} />}
 
-          {isLoading && <Skeleton className="mt-6 h-56 w-full rounded-[24px]" />}
-          {isError && (
-            <div className="mt-6">
-              <ErrorState
-                message={error instanceof Error ? error.message : "Impossible de charger ce profil."}
-                onRetry={() => void refetch()}
-              />
-            </div>
-          )}
-
-          {supplier && (
-            <div className="mt-8">
-              {/* HERO: supplier identity sits beside the building itself. */}
-              <div className={`grid overflow-hidden rounded-[24px] bg-[#0C0600] ${supplier.building_image_url ? "lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]" : ""}`}>
-                <div className="flex min-h-[370px] flex-col justify-between gap-10 p-7 text-white sm:p-10 lg:p-12">
-                  <div className="flex flex-wrap items-start justify-between gap-5">
-                  <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-[16px] bg-white p-1.5">
-                    {supplier.logo_url ? (
-                      <img
-                        src={supplier.logo_url}
-                        alt={supplier.name}
-                        className="h-full w-full rounded-[11px] object-cover"
-                      />
-                    ) : (
-                      <div className="flex h-full w-full items-center justify-center rounded-[11px] bg-[#EB7215] text-lg font-medium text-white">
-                        {initials}
-                      </div>
-                    )}
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2.5">
-                      {supplier.is_verified ? (
-                        <Badge variant="verified">
-                          <ShieldCheck className="h-3 w-3" />
-                          Vérifié RC/ICE
-                        </Badge>
-                      ) : (
-                        <Badge variant="pending">Vérification en cours</Badge>
-                      )}
-                  </div>
-                  </div>
-                  <div>
-                    <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-[#F6BE93]">Fournisseur · {supplier.city}, {supplier.region}</p>
-                    <h1 className="mt-4 max-w-[12ch] text-[clamp(3rem,6vw,5.5rem)] font-medium leading-[0.95] tracking-[-0.065em] break-words">{supplier.name}</h1>
-                    <p className="mt-5 text-sm text-white/65 capitalize">{supplier.supplier_type}</p>
-                    <div className="mt-8 flex flex-wrap items-center gap-2.5">
-                    <EditorialPillButton
-                      variant="brand"
-                      disabled={requestingQuote}
-                      label={requestingQuote ? "Ouverture..." : "Demander un devis"}
-                      trailingIcon={<MessageSquare className="h-4 w-4" />}
-                      onClick={() => void handleRequestQuote()}
-                    />
-                    {supplier.phone && (
-                      <a
-                        href={`tel:${supplier.phone}`}
-                        className="inline-flex h-[48px] sm:h-[52px] items-center gap-2 rounded-full px-6 text-[14px] font-medium text-white ring-1 ring-white/35 transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-white"
-                      >
-                        <Phone className="h-4 w-4 text-[#F6BE93]" />
-                        {supplier.phone}
-                      </a>
-                    )}
-                  </div>
-                  {supplier.building_map && <a href="#supplier-location" className="mt-5 inline-flex items-center gap-1.5 text-sm font-medium text-[#F6BE93] underline-offset-4 hover:underline">
-                    <MapPin className="h-4 w-4" aria-hidden="true" />Voir l&apos;emplacement 3D
-                  </a>}
-                  {quoteError && (
-                    <p className="mt-3 text-xs font-medium text-white" role="alert">{quoteError}</p>
-                  )}
-                </div>
-              </div>
-              {supplier.building_image_url && <figure className="relative min-h-[300px] overflow-hidden bg-[#F8F9FA] lg:min-h-[470px]">
-                <img src={supplier.building_image_url} alt={`Image de présentation de ${supplier.name}`} className="absolute inset-0 h-full w-full object-cover" />
-                <figcaption className="absolute bottom-4 left-4 rounded-full bg-[#0C0600]/85 px-4 py-2 text-xs text-white backdrop-blur-sm">Image fournie par le fournisseur</figcaption>
+          {supplier && <>
+            {/* HERO: the orange diagonal joins the supplier identity to its building. */}
+            <section className={`sp-hero ${supplier.building_image_url ? "sp-hero--photo" : ""}`} aria-labelledby="supplier-name">
+              {supplier.building_image_url && <figure className="sp-hero-photo">
+                <img src={supplier.building_image_url} alt={`Bâtiment de ${supplier.name}`} fetchPriority="high" />
+                <figcaption className="sr-only">Image de présentation fournie par le fournisseur</figcaption>
               </figure>}
-              </div>
-
-              {(supplier.building_map || supplier.is_verified) && <div id="supplier-location" className="mt-6 grid scroll-mt-28 gap-5 rounded-[24px] bg-[#F8F9FA] p-4 ring-1 ring-[rgba(12,6,0,0.08)] lg:grid-cols-[minmax(0,0.7fr)_minmax(0,1.3fr)] lg:p-6">
-                <div className="flex flex-col justify-between p-3 sm:p-5">
-                  <div>
-                    <p className="font-mono text-[11px] uppercase tracking-wider text-[#A7510F]">Localisation</p>
-                    <h2 className="mt-3 text-[clamp(1.7rem,3vw,2.7rem)] font-medium leading-tight tracking-[-0.04em] text-[#0C0600]">Voir le lieu, avant la visite.</h2>
-                    <p className="mt-4 max-w-sm text-sm leading-relaxed text-[#64748B]">{supplier.building_map ? "Explorez la position publiée et la représentation 3D approximative du bâtiment." : "Aucun emplacement 3D publié pour ce profil."}</p>
+              <div className="sp-hero-panel">
+                <div className="sp-hero-top">
+                  <div className="sp-logo">
+                    {supplier.logo_url ? <img src={supplier.logo_url} alt={`Logo de ${supplier.name}`} /> : <span>{initials}</span>}
                   </div>
-                  <div className="mt-6 flex items-center gap-2 text-xs text-[#64748B]"><MapPin className="h-4 w-4 text-[#EB7215]" />{supplier.city}, {supplier.region}</div>
+                  <span className={`sp-verification ${supplier.is_verified ? "sp-verification--verified" : ""}`}>
+                    <ShieldCheck size={14} aria-hidden="true" />{supplier.is_verified ? "Vérifié RC/ICE" : "Vérification en cours"}
+                  </span>
                 </div>
-                {supplier.building_map ? (
-                  <div>
-                    <SupplierProfileMiniMap location={supplier.building_map} name={supplier.name} />
-                  </div>
-                ) : <div className="flex min-h-[320px] items-center justify-center rounded-[18px] bg-white text-sm text-[#64748B]" role="status">Emplacement non publié</div>}
-              </div>}
-
-              {/* 4-column flat hairline KPI strip */}
-              <div className="mt-10 grid grid-cols-2 gap-3.5 sm:grid-cols-4">
-                <div className="rounded-[14px] bg-[#F8F9FA] p-4 ring-1 ring-[rgba(12,6,0,0.08)]">
-                  <div className="flex items-center gap-2 text-[12px] text-[#64748B]">
-                    <Package className="h-3.5 w-3.5 text-[#EB7215]" />
-                    Produits actifs
-                  </div>
-                  <div className="mt-2 font-mono text-2xl font-normal tabular-nums text-[#0C0600]">
-                    <CountUp to={supplier.products.length} duration={0.8} />
-                  </div>
-                </div>
-
-                <div className="rounded-[14px] bg-[#F8F9FA] p-4 ring-1 ring-[rgba(12,6,0,0.08)]">
-                  <div className="flex items-center gap-2 text-[12px] text-[#64748B]">
-                    <Truck className="h-3.5 w-3.5 text-[#EB7215]" />
-                    Zones livrées
-                  </div>
-                  <div className="mt-2 font-mono text-2xl font-normal tabular-nums text-[#0C0600]">
-                    <CountUp to={supplier.delivery_zones.length} duration={0.8} />
-                  </div>
-                </div>
-
-                <div className="rounded-[14px] bg-[#F8F9FA] p-4 ring-1 ring-[rgba(12,6,0,0.08)]">
-                  <div className="flex items-center gap-2 text-[12px] text-[#64748B]">
-                    <ShieldCheck className="h-3.5 w-3.5 text-[#EB7215]" />
-                    Statut
-                  </div>
-                  <div className="mt-2 text-lg font-medium text-[#0C0600]">
-                    {supplier.is_verified ? "Vérifié" : "En attente"}
-                  </div>
-                </div>
-
-                <div className="rounded-[14px] bg-[#F8F9FA] p-4 ring-1 ring-[rgba(12,6,0,0.08)]">
-                  <div className="flex items-center gap-2 text-[12px] text-[#64748B]">
-                    <MapPin className="h-3.5 w-3.5 text-[#EB7215]" />
-                    Profil
-                  </div>
-                  <div className="mt-2 text-lg font-medium capitalize text-[#0C0600]">
-                    {supplier.supplier_type}
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-      </section>
-
-      {supplier && (
-        <div className="ed-wrap py-10 sm:py-14">
-          <div className="grid gap-8 lg:grid-cols-[1fr_360px]">
-            <div className="space-y-6">
-              <div>
-                <RubberSegment
-                  items={[
-                    { value: "overview", label: "Aperçu" },
-                    { value: "products", label: `Produits (${supplier.products.length})` },
-                    { value: "zones", label: `Zones (${supplier.delivery_zones.length})` },
-                  ]}
-                  value={tab}
-                  onChange={(val) => setTab(val as ProfileTab)}
-                  trackColor="#F8F9FA"
-                  thumbColor="#FFFFFF"
-                  textColor="#64748B"
-                  activeTextColor="#0C0600"
-                  size="md"
-                  radius={999}
-                  inset={3}
-                  equalSlots={false}
-                  className="ring-1 ring-[rgba(12,6,0,0.08)]"
-                  aria-label="Sections du profil fournisseur"
-                />
-              </div>
-
-              {tab === "overview" && (
-                <div className="rounded-[24px] bg-[#F8F9FA] p-3 ring-1 ring-[rgba(12,6,0,0.08)]">
-                  <div className="rounded-[18px] bg-white p-6 sm:p-8 space-y-6">
-                    <div>
-                      <h2 className="text-[20px] font-medium tracking-[-0.02em] text-[#0C0600]">
-                        Présentation
-                      </h2>
-                      <p className="mt-2.5 text-[15px] leading-relaxed text-[#64748B]">
-                        {supplier.description ??
-                          "Aucune description détaillée renseignée pour ce fournisseur."}
-                      </p>
-                    </div>
-
-                    <div className="grid gap-5 sm:grid-cols-2 border-t border-[rgba(12,6,0,0.08)] pt-6 text-[13px]">
-                      {supplier.address && (
-                        <div className="flex items-start gap-2.5">
-                          <MapPin className="mt-0.5 h-4 w-4 text-[#EB7215] shrink-0" />
-                          <div>
-                            <div className="font-medium text-[#0C0600]">Adresse</div>
-                            <div className="text-[#64748B]">{supplier.address}</div>
-                          </div>
-                        </div>
-                      )}
-                      {supplier.email && (
-                        <div className="flex items-start gap-2.5">
-                          <Mail className="mt-0.5 h-4 w-4 text-[#EB7215] shrink-0" />
-                          <div>
-                            <div className="font-medium text-[#0C0600]">E-mail</div>
-                            <div className="text-[#64748B]">{supplier.email}</div>
-                          </div>
-                        </div>
-                      )}
-                      {supplier.business_hours && (
-                        <div className="flex items-start gap-2.5">
-                          <Clock className="mt-0.5 h-4 w-4 text-[#EB7215] shrink-0" />
-                          <div>
-                            <div className="font-medium text-[#0C0600]">Horaires</div>
-                            <div className="text-[#64748B]">{supplier.business_hours}</div>
-                          </div>
-                        </div>
-                      )}
-                      {supplier.payment_terms && (
-                        <div className="flex items-start gap-2.5">
-                          <CreditCard className="mt-0.5 h-4 w-4 text-[#EB7215] shrink-0" />
-                          <div>
-                            <div className="font-medium text-[#0C0600]">Conditions de paiement</div>
-                            <div className="text-[#64748B]">{supplier.payment_terms}</div>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {tab === "products" &&
-                (supplier.products.length === 0 ? (
-                  <EmptyState
-                    title="Catalogue vide"
-                    description="Ce fournisseur n'a pas encore publié de produits actifs."
-                  />
-                ) : (
-                  <div className="grid gap-5 sm:grid-cols-2">
-                    {supplier.products.map((prod) => (
-                      <div
-                        key={prod.id}
-                        className="rounded-[22px] bg-[#F8F9FA] p-2.5 ring-1 ring-[rgba(12,6,0,0.08)]"
-                      >
-                        <div className="rounded-[16px] bg-white p-5 space-y-3 h-full flex flex-col justify-between">
-                          <div>
-                            {prod.image_url && (
-                              <div className="mb-3.5 h-36 w-full overflow-hidden rounded-[12px] bg-[#F8F9FA] ring-1 ring-[rgba(12,6,0,0.06)]">
-                                <img
-                                  src={prod.image_url}
-                                  alt={prod.name}
-                                  className="h-full w-full object-cover"
-                                />
-                              </div>
-                            )}
-                            <div className="flex items-center justify-between gap-2">
-                              <Badge variant="orange">{prod.category_name}</Badge>
-                              <span className="font-mono text-xs font-medium tabular-nums text-[#0C0600]">
-                                {prod.price_confirmed && prod.unit_price
-                                  ? `${prod.unit_price} ${prod.currency} / ${prod.unit}`
-                                  : "Prix sur demande"}
-                              </span>
-                            </div>
-                            <h3 className="mt-2.5 text-[16px] font-medium text-[#0C0600]">
-                              {prod.name}
-                            </h3>
-                          </div>
-
-                          <div className="text-xs text-[#64748B] space-y-2 pt-2 border-t border-[rgba(12,6,0,0.06)]">
-                            <div>
-                              Commande min. :{" "}
-                              <span className="font-mono font-medium tabular-nums text-[#0C0600]">
-                                {prod.min_order_qty} {prod.unit}
-                              </span>
-                            </div>
-                            {Object.keys(prod.specifications || {}).length > 0 && (
-                              <div className="flex flex-wrap gap-1.5">
-                                {Object.entries(prod.specifications)
-                                  .slice(0, 3)
-                                  .map(([k, v]) => (
-                                    <span
-                                      key={k}
-                                      className="rounded-full bg-[#F8F9FA] px-2.5 py-0.5 ring-1 ring-[rgba(12,6,0,0.07)]"
-                                    >
-                                      {k} : {String(v)}
-                                    </span>
-                                  ))}
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ))}
-
-              {tab === "zones" && (
-                <div className="rounded-[24px] bg-[#F8F9FA] p-3 ring-1 ring-[rgba(12,6,0,0.08)]">
-                  <div className="rounded-[18px] bg-white p-6">
-                    {supplier.delivery_zones.length === 0 ? (
-                      <p className="text-sm text-[#64748B]">
-                        Aucune zone de livraison renseignée.
-                      </p>
-                    ) : (
-                      <div className="divide-y divide-[rgba(12,6,0,0.08)]">
-                        {supplier.delivery_zones.map((zone) => (
-                          <div
-                            key={zone.id}
-                            className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 py-3.5 first:pt-0 last:pb-0"
-                          >
-                            <div>
-                              <div className="text-[15px] font-medium text-[#0C0600]">
-                                {zone.city}
-                              </div>
-                              <div className="text-xs text-[#64748B]">{zone.region}</div>
-                            </div>
-                            <div className="flex items-center gap-2 text-xs">
-                              {zone.estimated_delay_days && (
-                                <Badge variant="orange">
-                                  Délai : {zone.estimated_delay_days} j
-                                </Badge>
-                              )}
-                              {zone.min_order_note && (
-                                <span className="text-[#64748B]">{zone.min_order_note}</span>
-                              )}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <aside>
-              <div className="sticky top-24 rounded-[24px] bg-[#F8F9FA] p-3 ring-1 ring-[rgba(12,6,0,0.08)]">
-                <div className="rounded-[18px] bg-white p-5 space-y-4">
-                  <div>
-                    <div className="flex items-center gap-2 text-[13px] font-medium text-[#A7510F]">
-                      <Sparkles className="h-4 w-4 text-[#EB7215]" />
-                      Assistant fournisseur
-                    </div>
-                    <p className="mt-1.5 text-xs leading-relaxed text-[#64748B]">
-                      Réponses basées uniquement sur le profil et le catalogue vérifiés de{" "}
-                      {supplier.name}.
-                    </p>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const q = "Est-ce que ce fournisseur propose du ciment CPJ 45 ?";
-                      setQuestion(q);
-                      askMutation.mutate(q);
-                    }}
-                    className="w-full rounded-[12px] bg-[#F8F9FA] px-3.5 py-2.5 text-left text-xs text-[#0C0600] ring-1 ring-[rgba(12,6,0,0.08)] transition-colors hover:bg-[#FDF1E8] hover:text-[#A7510F] hover:ring-[#F6BE93] cursor-pointer"
-                  >
-                    Ex. &laquo; Propose-t-il du ciment CPJ 45 ? &raquo;
+                <p className="sp-eyebrow sp-hero-eyebrow">Fournisseur · {supplier.city}, {supplier.region}</p>
+                <h1 id="supplier-name">{supplier.name}</h1>
+                <p className="sp-hero-type">{supplierType}</p>
+                <div className="sp-hero-actions">
+                  <button type="button" className="sp-quote" disabled={requestingQuote} onClick={() => void handleRequestQuote()}>
+                    {requestingQuote ? "Ouverture…" : "Demander un devis"}<ArrowRight size={17} aria-hidden="true" />
                   </button>
-
-                  <form onSubmit={handleAsk} className="flex gap-2">
-                    <Input
-                      value={question}
-                      onChange={(e) => setQuestion(e.target.value)}
-                      placeholder="Votre question..."
-                    />
-                    <Button
-                      type="submit"
-                      size="md"
-                      disabled={askMutation.isPending}
-                      aria-label="Envoyer"
-                    >
-                      <Send className="h-4 w-4" />
-                    </Button>
-                  </form>
-
-                  {askMutation.data && (
-                    <div className="rounded-[12px] bg-[#F8F9FA] p-3.5 text-xs leading-relaxed text-[#0C0600] ring-1 ring-[rgba(12,6,0,0.08)] whitespace-pre-line">
-                      {askMutation.data.answer}
-                    </div>
-                  )}
-                  {askMutation.isError && (
-                    <p className="text-xs text-error">
-                      Impossible de traiter votre question pour le moment.
-                    </p>
-                  )}
+                  {supplier.phone && <a href={`tel:${supplier.phone}`} className="sp-phone"><Phone size={15} aria-hidden="true" />{supplier.phone}</a>}
                 </div>
+                {supplier.building_map && <a href="#supplier-location" className="sp-location-link"><MapPin size={15} aria-hidden="true" />Voir l&apos;emplacement 3D</a>}
+                {quoteError && <p className="sp-quote-error" role="alert">{quoteError}</p>}
               </div>
-            </aside>
-          </div>
+            </section>
+
+            <div className={`sp-location-row ${supplier.building_map ? "" : "sp-location-row--no-map"}`}>
+              <section className="sp-card sp-intro" aria-labelledby="supplier-intro">
+                <div>
+                  <p className="sp-eyebrow">À propos</p>
+                  <h2 id="supplier-intro">{supplier.building_map ? <>Voir le lieu,<br />avant la visite.</> : "Votre prochain partenaire."}</h2>
+                  <p className="sp-muted">{supplier.building_map
+                    ? "Explorez la position publiée et la représentation 3D approximative du bâtiment."
+                    : supplier.description || "Consultez les informations publiées et contactez ce fournisseur pour préparer votre projet."}</p>
+                </div>
+                <div className="sp-intro-address">
+                  <MapPin size={19} aria-hidden="true" />
+                  <div><span>Retrouvez-nous</span><p>{supplier.address || `${supplier.city}, ${supplier.region}`}</p></div>
+                </div>
+                <div className="sp-intro-foot">
+                  <ShieldCheck size={17} aria-hidden="true" />
+                  <span>{supplier.is_verified ? "Dossier fournisseur vérifié RC/ICE" : "Dossier en cours de vérification"}</span>
+                </div>
+              </section>
+              {supplier.building_map && <div id="supplier-location" className="sp-map-frame">
+                <SupplierProfileMiniMap location={supplier.building_map} name={supplier.name} />
+              </div>}
+            </div>
+
+            <dl className="sp-stats" aria-label="Le fournisseur en bref">
+              <div><Package aria-hidden="true" /><div><dt>Produits actifs</dt><dd>{supplier.products.length}</dd></div></div>
+              <div><Truck aria-hidden="true" /><div><dt>Zones livrées</dt><dd>{supplier.delivery_zones.length}</dd></div></div>
+              <div><ShieldCheck aria-hidden="true" /><div><dt>Statut</dt><dd>{supplier.is_verified ? "Vérifié" : "En attente"}{supplier.is_verified && <ShieldCheck className="sp-stat-check" size={15} aria-hidden="true" />}</dd></div></div>
+              <div><Building2 aria-hidden="true" /><div><dt>Profil</dt><dd className="capitalize">{supplierType}</dd></div></div>
+            </dl>
+
+            <section className="sp-catalogue" aria-labelledby="supplier-products">
+              <div className="sp-section-heading">
+                <h2 id="supplier-products">Produits & spécialités</h2>
+                {supplier.products.length > 4 && <button type="button" className="sp-text-action" aria-expanded={showAllProducts} aria-controls="supplier-product-list" onClick={() => setShowAllProducts(!showAllProducts)}>
+                  {showAllProducts ? "Voir moins" : `Voir tout (${supplier.products.length})`}<ArrowRight size={16} aria-hidden="true" />
+                </button>}
+              </div>
+              {supplier.products.length > 0 ? <div id="supplier-product-list" className="sp-products">
+                {visibleProducts.map((product) => <article className="sp-product" key={product.id}>
+                  <div className="sp-product-image">
+                    {product.image_url ? <img src={product.image_url} alt={product.name} loading="lazy" /> : <Package size={44} strokeWidth={1.2} aria-hidden="true" />}
+                  </div>
+                  <div className="sp-product-body">
+                    <p className="sp-product-category">{product.category_name}</p>
+                    <h3>{product.name}</h3>
+                    <p className="sp-product-price">{product.price_confirmed && product.unit_price !== null ? `${product.unit_price} ${product.currency} / ${product.unit}` : "Prix sur demande"}</p>
+                    <p className="sp-product-min">Commande min. : {product.min_order_qty} {product.unit}</p>
+                    {Object.keys(product.specifications || {}).length > 0 && <dl className="sp-product-specs">
+                      {Object.entries(product.specifications).slice(0, 3).map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{String(value)}</dd></div>)}
+                    </dl>}
+                  </div>
+                </article>)}
+              </div> : supplier.categories.length > 0 ? <>
+                <div className="sp-products">{supplier.categories.map((category) => <article className="sp-product sp-specialty" key={category.id}>
+                  <Package size={36} strokeWidth={1.25} aria-hidden="true" /><h3>{category.name_fr}</h3><p>Spécialité déclarée</p>
+                </article>)}</div>
+                <p className="sp-catalogue-note">Le catalogue détaillé n&apos;est pas encore publié. Contactez le fournisseur pour connaître les produits disponibles.</p>
+              </> : <div className="sp-catalogue-empty"><Package size={30} strokeWidth={1.3} aria-hidden="true" /><div><h3>Le catalogue se prépare.</h3><p>Ce fournisseur n&apos;a pas encore publié de produits. Contactez-le pour préciser votre besoin.</p></div></div>}
+            </section>
+
+            <div className="sp-bottom-grid">
+              <section className="sp-card sp-details" aria-labelledby="supplier-details">
+                <div className="sp-section-heading"><h2 id="supplier-details"><Building2 size={20} aria-hidden="true" />Informations pratiques</h2></div>
+                <p className="sp-description">{supplier.description || "Aucune description détaillée renseignée pour ce fournisseur."}</p>
+                <dl className="sp-contact-list">
+                  {supplier.address && <div><MapPin size={17} aria-hidden="true" /><div><dt>Adresse</dt><dd>{supplier.address}</dd></div></div>}
+                  {supplier.email && <div><Mail size={17} aria-hidden="true" /><div><dt>E-mail</dt><dd><a href={`mailto:${supplier.email}`}>{supplier.email}</a></dd></div></div>}
+                  {supplier.business_hours && <div><Clock size={17} aria-hidden="true" /><div><dt>Horaires</dt><dd>{supplier.business_hours}</dd></div></div>}
+                  {supplier.payment_terms && <div><CreditCard size={17} aria-hidden="true" /><div><dt>Conditions de paiement</dt><dd>{supplier.payment_terms}</dd></div></div>}
+                </dl>
+                <details className="sp-delivery">
+                  <summary><span><Truck size={17} aria-hidden="true" />Zones de livraison ({supplier.delivery_zones.length})</span><ChevronDown size={17} aria-hidden="true" /></summary>
+                  {supplier.delivery_zones.length === 0 ? <p className="sp-muted">Aucune zone de livraison renseignée.</p> : <ul>
+                    {supplier.delivery_zones.map((zone) => <li key={zone.id}>
+                      <div><strong>{zone.city}</strong><span>{zone.region}</span></div>
+                      <div>{zone.estimated_delay_days !== null && <Badge variant="orange">Délai : {zone.estimated_delay_days} j</Badge>}{zone.min_order_note && <span>{zone.min_order_note}</span>}</div>
+                    </li>)}
+                  </ul>}
+                </details>
+              </section>
+
+              <aside className="sp-assistant" aria-labelledby="supplier-assistant">
+                <div className="sp-assistant-content">
+                  <h2 id="supplier-assistant"><Headphones size={23} aria-hidden="true" />Assistance fournisseur</h2>
+                  <p>Réponses basées sur les informations publiées par {supplier.name} et son catalogue.</p>
+                  <button type="button" className="sp-suggestion" disabled={askMutation.isPending} onClick={() => {
+                    const q = "Quels matériaux propose ce fournisseur ?";
+                    setQuestion(q);
+                    askMutation.mutate(q);
+                  }}>Quels matériaux propose ce fournisseur ? <ArrowRight size={14} aria-hidden="true" /></button>
+                  <form onSubmit={handleAsk} className="sp-question">
+                    <Input value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="Votre question…" aria-label="Votre question au fournisseur" />
+                    <Button type="submit" disabled={askMutation.isPending || !question.trim()} aria-label="Envoyer la question"><Send size={17} /></Button>
+                  </form>
+                  <div aria-live="polite">
+                    {askMutation.isPending && <p className="sp-assistant-status" role="status">Recherche dans le profil et le catalogue…</p>}
+                    {askMutation.data && <p className="sp-answer">{askMutation.data.answer}</p>}
+                    {askMutation.isError && <p className="sp-assistant-status" role="alert">Impossible de traiter votre question pour le moment.</p>}
+                  </div>
+                </div>
+              </aside>
+            </div>
+          </>}
         </div>
-      )}
+      </div>
     </PublicLayout>
   );
 }
