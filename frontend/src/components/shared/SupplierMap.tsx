@@ -4,7 +4,7 @@ import { MapPin } from "lucide-react";
 import type { GeoJSONSource, Map as MapboxMap } from "mapbox-gl";
 import { Button } from "@/components/ui/Button";
 import { apiFetch } from "@/lib/api";
-import { boundedGlb } from "@/lib/modelGlb";
+import { boundedGlbObjectUrl } from "@/lib/modelGlb";
 import "mapbox-gl/dist/mapbox-gl.css";
 
 type MapStatus = "loading" | "ready" | "unavailable";
@@ -151,7 +151,10 @@ export function SupplierMap() {
       currentMap.on("error", (event) => {
         if (cancelled) return;
         if (!loaded) setStatus("unavailable");
-        else if (currentMap.hasModel(MODEL_ID) && /model|glb|gltf/i.test(String(event.error))) setModelStatus("unavailable");
+        else if (modelRequestRef.current && /model|glb|gltf/i.test(String(event.error))) {
+          modelRequestRef.current.abort();
+          setModelStatus("unavailable");
+        }
       });
       currentMap.getCanvas().addEventListener("webglcontextlost", () => { if (!cancelled) setStatus("unavailable"); });
       observer = new ResizeObserver(() => currentMap.resize());
@@ -180,34 +183,47 @@ export function SupplierMap() {
     }
     const controller = new AbortController();
     modelRequestRef.current = controller;
+    let modelObjectUrl: string | undefined;
     setModelStatus("loading");
     let timedOut = false;
-    const timer = window.setTimeout(() => { timedOut = true; controller.abort(); setModelStatus("unavailable"); }, 12000);
-    void boundedGlb(selected.model_url, controller.signal).then(() => {
+    const timer = window.setTimeout(() => { timedOut = true; controller.abort(); setModelStatus("unavailable"); }, 20000);
+    const onModelData = () => {
+      if (controller.signal.aborted || !map.hasModel(MODEL_ID)) return;
       window.clearTimeout(timer);
-      if (controller.signal.aborted) return;
-      map.addModel(MODEL_ID, new URL(selected.model_url!, window.location.origin).href);
+      map.off("styledata", onModelData);
+      modelRequestRef.current = null;
+      setModelStatus("ready");
+    };
+    map.on("styledata", onModelData);
+    void boundedGlbObjectUrl(selected.model_url, controller.signal).then((url) => {
+      if (controller.signal.aborted) { URL.revokeObjectURL(url); return; }
+      modelObjectUrl = url;
+      map.addModel(MODEL_ID, url);
       map.addSource(MODEL_SOURCE, { type: "geojson", data: features([selected]) });
       map.addLayer({ id: MODEL_LAYER, type: "model", source: MODEL_SOURCE, minzoom: CLOSE_ZOOM,
         layout: { "model-id": MODEL_ID },
         paint: { "model-scale": [1, 1, 1], "model-rotation": [0, 0, selected.model_bearing_deg ?? 0], "model-type": "common-3d" } });
-      modelRequestRef.current = null;
-      setModelStatus("ready");
+      onModelData();
     }).catch(() => {
       window.clearTimeout(timer);
       if (!controller.signal.aborted || timedOut) setModelStatus("unavailable");
     });
-    return () => { window.clearTimeout(timer); controller.abort(); };
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+      map.off("styledata", onModelData);
+      if (modelObjectUrl) URL.revokeObjectURL(modelObjectUrl);
+    };
   }, [selected, zoom >= CLOSE_ZOOM, status, modelAttempt]);
 
   const configured = token.startsWith("pk.");
   return <div className="relative min-h-[440px] h-[60vh] lg:h-[680px] overflow-hidden rounded-[18px] bg-[#F8F9FA] ring-1 ring-black/10">
-    <div ref={containerRef} className={`absolute inset-0 ${status !== "ready" ? "invisible" : ""}`} role="region" aria-label="Carte du Maroc" />
+    <div ref={containerRef} className={`h-full w-full ${status !== "ready" ? "invisible" : ""}`} role="region" aria-label="Carte du Maroc" />
     {(!configured || status !== "ready") && <div className="absolute inset-0 flex items-center justify-center bg-[#F8F9FA] p-8">
       <div className="max-w-sm text-center space-y-4" role="status" aria-live="polite">
         <MapPin className="mx-auto h-8 w-8 text-[#EB7215]" aria-hidden="true" />
         <p className="text-lg font-medium text-[#0C0600]">{!configured ? "La carte sera bientôt disponible." : status === "loading" ? "Chargement de la carte…" : "La carte est indisponible."}</p>
-        <p className="text-sm text-[#64748B]">{!configured ? "Consultez les fournisseurs vérifiés dans la liste ci-contre." : status === "loading" ? "Vous pouvez déjà consulter la liste des fournisseurs." : "Vérifiez votre connexion ou utilisez la liste des fournisseurs."}</p>
+        <p className="text-sm text-[#64748B]">{!configured ? "Consultez l'annuaire complet des fournisseurs." : status === "loading" ? "La carte se prépare." : "Vérifiez votre connexion ou consultez l'annuaire complet."}</p>
         {configured && status === "unavailable" && <Button variant="outline" onClick={() => { setStatus("loading"); setAttempt((value) => value + 1); }}>Réessayer la carte</Button>}
       </div>
     </div>}

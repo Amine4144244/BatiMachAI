@@ -1,6 +1,6 @@
 const MAX_MODEL_BYTES = 5 * 1024 * 1024;
 
-export async function boundedGlb(url: string, signal: AbortSignal): Promise<void> {
+export async function boundedGlbObjectUrl(url: string, signal: AbortSignal): Promise<string> {
   const target = new URL(url, window.location.origin);
   if (target.origin !== window.location.origin) throw new Error("Invalid model URL");
   const response = await fetch(target, { signal, credentials: "omit" });
@@ -23,4 +23,5 @@ export async function boundedGlb(url: string, signal: AbortSignal): Promise<void
   const view = new DataView(bytes.buffer);
   if (size < 12 || view.getUint32(0, true) !== 0x46546c67 ||
       view.getUint32(4, true) !== 2 || view.getUint32(8, true) !== size) throw new Error("Invalid GLB");
+  return URL.createObjectURL(new Blob([bytes.buffer], { type: "model/gltf-binary" }));
 }

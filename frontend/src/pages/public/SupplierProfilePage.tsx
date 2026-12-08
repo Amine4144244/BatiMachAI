@@ -130,9 +130,11 @@ export function SupplierProfilePage() {
 
           {supplier && (
             <div className="mt-8">
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-                <div className="flex items-start sm:items-center gap-4">
-                  <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-[16px] bg-[#F8F9FA] p-1.5 ring-1 ring-[rgba(12,6,0,0.08)]">
+              {/* HERO: supplier identity sits beside the building itself. */}
+              <div className={`grid overflow-hidden rounded-[24px] bg-[#0C0600] ${supplier.building_image_url ? "lg:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]" : ""}`}>
+                <div className="flex min-h-[370px] flex-col justify-between gap-10 p-7 text-white sm:p-10 lg:p-12">
+                  <div className="flex flex-wrap items-start justify-between gap-5">
+                  <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-[16px] bg-white p-1.5">
                     {supplier.logo_url ? (
                       <img
                         src={supplier.logo_url}
@@ -140,17 +142,12 @@ export function SupplierProfilePage() {
                         className="h-full w-full rounded-[11px] object-cover"
                       />
                     ) : (
-                      <div className="flex h-full w-full items-center justify-center rounded-[11px] bg-[#0C0600] text-lg font-medium text-white">
+                      <div className="flex h-full w-full items-center justify-center rounded-[11px] bg-[#EB7215] text-lg font-medium text-white">
                         {initials}
                       </div>
                     )}
                   </div>
-
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2.5">
-                      <span className="font-mono text-[11px] uppercase tracking-[0.06em] text-[#64748B]">
-                        {supplier.city}, {supplier.region}
-                      </span>
+                  <div className="flex flex-wrap items-center gap-2.5">
                       {supplier.is_verified ? (
                         <Badge variant="verified">
                           <ShieldCheck className="h-3 w-3" />
@@ -159,18 +156,13 @@ export function SupplierProfilePage() {
                       ) : (
                         <Badge variant="pending">Vérification en cours</Badge>
                       )}
-                    </div>
-
-                    <h1 className="ed-h-l mt-1.5 text-[#0C0600]">{supplier.name}</h1>
-                    {supplier.building_map && <a href="#supplier-location" className="mt-2 inline-flex items-center gap-1.5 text-sm font-medium text-[#A7510F] underline-offset-4 hover:underline">
-                      <MapPin className="h-4 w-4" aria-hidden="true" />
-                      Voir l&apos;emplacement 3D
-                    </a>}
                   </div>
-                </div>
-
-                <div className="flex flex-col items-start md:items-end gap-2">
-                  <div className="flex flex-wrap items-center gap-2.5">
+                  </div>
+                  <div>
+                    <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-[#F6BE93]">Fournisseur · {supplier.city}, {supplier.region}</p>
+                    <h1 className="mt-4 max-w-[12ch] text-[clamp(3rem,6vw,5.5rem)] font-medium leading-[0.95] tracking-[-0.065em] break-words">{supplier.name}</h1>
+                    <p className="mt-5 text-sm text-white/65 capitalize">{supplier.supplier_type}</p>
+                    <div className="mt-8 flex flex-wrap items-center gap-2.5">
                     <EditorialPillButton
                       variant="brand"
                       disabled={requestingQuote}
@@ -181,33 +173,41 @@ export function SupplierProfilePage() {
                     {supplier.phone && (
                       <a
                         href={`tel:${supplier.phone}`}
-                        className="inline-flex h-[48px] sm:h-[52px] items-center gap-2 rounded-full px-6 text-[14px] font-medium text-[#0C0600] shadow-[inset_0_0_0_1px_rgba(12,6,0,0.22)] transition-colors hover:bg-[#F8F9FA]"
+                        className="inline-flex h-[48px] sm:h-[52px] items-center gap-2 rounded-full px-6 text-[14px] font-medium text-white ring-1 ring-white/35 transition-colors hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-white"
                       >
-                        <Phone className="h-4 w-4 text-[#EB7215]" />
+                        <Phone className="h-4 w-4 text-[#F6BE93]" />
                         {supplier.phone}
                       </a>
                     )}
                   </div>
+                  {supplier.building_map && <a href="#supplier-location" className="mt-5 inline-flex items-center gap-1.5 text-sm font-medium text-[#F6BE93] underline-offset-4 hover:underline">
+                    <MapPin className="h-4 w-4" aria-hidden="true" />Voir l&apos;emplacement 3D
+                  </a>}
                   {quoteError && (
-                    <p className="text-xs font-medium text-error">{quoteError}</p>
+                    <p className="mt-3 text-xs font-medium text-white" role="alert">{quoteError}</p>
                   )}
                 </div>
               </div>
+              {supplier.building_image_url && <figure className="relative min-h-[300px] overflow-hidden bg-[#F8F9FA] lg:min-h-[470px]">
+                <img src={supplier.building_image_url} alt={`Image de présentation de ${supplier.name}`} className="absolute inset-0 h-full w-full object-cover" />
+                <figcaption className="absolute bottom-4 left-4 rounded-full bg-[#0C0600]/85 px-4 py-2 text-xs text-white backdrop-blur-sm">Image fournie par le fournisseur</figcaption>
+              </figure>}
+              </div>
 
-              {(supplier.building_image_url || supplier.is_verified) && <div className={`mt-8 grid gap-4 ${supplier.is_verified ? "lg:grid-cols-2" : ""}`}>
+              {(supplier.building_map || supplier.is_verified) && <div id="supplier-location" className="mt-6 grid scroll-mt-28 gap-5 rounded-[24px] bg-[#F8F9FA] p-4 ring-1 ring-[rgba(12,6,0,0.08)] lg:grid-cols-[minmax(0,0.7fr)_minmax(0,1.3fr)] lg:p-6">
+                <div className="flex flex-col justify-between p-3 sm:p-5">
+                  <div>
+                    <p className="font-mono text-[11px] uppercase tracking-wider text-[#A7510F]">Localisation</p>
+                    <h2 className="mt-3 text-[clamp(1.7rem,3vw,2.7rem)] font-medium leading-tight tracking-[-0.04em] text-[#0C0600]">Voir le lieu, avant la visite.</h2>
+                    <p className="mt-4 max-w-sm text-sm leading-relaxed text-[#64748B]">{supplier.building_map ? "Explorez la position publiée et la représentation 3D approximative du bâtiment." : "Aucun emplacement 3D publié pour ce profil."}</p>
+                  </div>
+                  <div className="mt-6 flex items-center gap-2 text-xs text-[#64748B]"><MapPin className="h-4 w-4 text-[#EB7215]" />{supplier.city}, {supplier.region}</div>
+                </div>
                 {supplier.building_map ? (
-                  <div id="supplier-location" className="scroll-mt-28">
+                  <div>
                     <SupplierProfileMiniMap location={supplier.building_map} name={supplier.name} />
                   </div>
-                ) : supplier.is_verified ? (
-                  <div className="flex min-h-[320px] items-center justify-center rounded-[18px] bg-[#F8F9FA] p-6 text-center text-sm text-[#64748B] ring-1 ring-[rgba(12,6,0,0.08)]" role="status">
-                    Aucun emplacement 3D publié pour ce profil.
-                  </div>
-                ) : null}
-                {supplier.building_image_url && <figure className="overflow-hidden rounded-[18px] bg-[#F8F9FA] ring-1 ring-[rgba(12,6,0,0.08)]">
-                  <img src={supplier.building_image_url} alt={`Image de présentation de ${supplier.name}`} className="h-[320px] w-full object-cover sm:h-[380px]" />
-                  <figcaption className="px-4 py-2 text-xs text-[#64748B]">Image de présentation fournie par le fournisseur</figcaption>
-                </figure>}
+                ) : <div className="flex min-h-[320px] items-center justify-center rounded-[18px] bg-white text-sm text-[#64748B]" role="status">Emplacement non publié</div>}
               </div>}
 
               {/* 4-column flat hairline KPI strip */}
