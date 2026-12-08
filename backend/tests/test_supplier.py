@@ -144,7 +144,7 @@ def test_supplier_role_and_tenant_isolation(client, db_session):
     assert Decimal(str(analytics.json()["accepted_volume_mad"])) >= Decimal("9720.00")
 
 
-def test_supplier_logo_and_product_image_uploads(client):
+def test_supplier_logo_and_automatic_product_images(client):
     png_bytes = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
     atlas_token = _login(client, "contact@atlas-materiaux.ma")
     maghreb_token = _login(client, "ventes@maghreb-acier.ma")
@@ -202,79 +202,33 @@ def test_supplier_logo_and_product_image_uploads(client):
     assert public_sup.json()["logo_url"] == logo_data["url"]
     assert public_sup.json()["building_image_url"] == cover_data["url"]
 
-    # Upload product image & create product with image_file_id
-    prod_img_up = client.post(
-        "/api/files/upload",
-        data={"purpose": "product_image"},
-        files={"file": ("ciment_photo.png", png_bytes, "image/png")},
-        headers=atlas_headers,
+    # Suppliers cannot upload product images or choose their own file.
+    blocked = client.post(
+        "/api/files/upload", data={"purpose": "product_image"},
+        files={"file": ("ciment_photo.png", png_bytes, "image/png")}, headers=atlas_headers,
     )
-    assert prod_img_up.status_code == 201
-    prod_img = prod_img_up.json()
-
-    # Wrong purpose rejected when creating product
-    wrong_purpose = client.post(
-        "/api/supplier/products",
-        headers=atlas_headers,
-        json={
-            "category_slug": "ciment-beton",
-            "name": "Ciment Test Wrong Image",
-            "unit": "sac 50 kg",
-            "min_order_qty": 10,
-            "price_confirmed": False,
-            "availability_status": "in_stock",
-            "image_file_id": logo_data["id"],
-        },
-    )
-    assert wrong_purpose.status_code == 400
-
-    # Cross-tenant image rejected
-    cross_tenant = client.post(
-        "/api/supplier/products",
-        headers={"Authorization": f"Bearer {maghreb_token}"},
-        json={
-            "category_slug": "acier-ferraillage",
-            "name": "Acier Vol Image",
-            "unit": "tonne",
-            "min_order_qty": 1,
-            "price_confirmed": False,
-            "availability_status": "in_stock",
-            "image_file_id": prod_img["id"],
-        },
-    )
-    assert cross_tenant.status_code == 400
-
-    # Valid product creation with image_file_id
-    created = client.post(
-        "/api/supplier/products",
-        headers=atlas_headers,
-        json={
-            "category_slug": "ciment-beton",
-            "name": "PhotoUniqueTest Material",
-            "unit": "sac 50 kg",
-            "min_order_qty": 10,
-            "price_confirmed": True,
-            "unit_price": 80,
-            "availability_status": "in_stock",
-            "image_file_id": prod_img["id"],
-        },
-    )
+    assert blocked.status_code == 403
+    payload = {
+        "category_slug": "ciment-beton", "name": "PhotoUniqueTest Material",
+        "unit": "sac 50 kg", "min_order_qty": 10, "price_confirmed": True,
+        "unit_price": 80, "availability_status": "in_stock",
+    }
+    custom_image = client.post("/api/supplier/products", headers=atlas_headers,
+                              json={**payload, "image_file_id": logo_data["id"]})
+    assert custom_image.status_code == 422
+    created = client.post("/api/supplier/products", headers=atlas_headers, json=payload)
     assert created.status_code == 201
-    assert created.json()["image_file_id"] == prod_img["id"]
-    assert created.json()["image_url"] == prod_img["url"]
+    expected_image = "/images/products/categories/ciment-beton.svg"
+    assert created.json()["image_file_id"] is None
+    assert created.json()["image_url"] == expected_image
 
-    # Public materials endpoint exposes image_url
     mats = client.get("/api/public/materials?q=PhotoUniqueTest")
     assert mats.status_code == 200
-    assert mats.json()["items"][0]["image_url"] == prod_img["url"]
-
-    # Supplier assistant includes image_url for matched products
-    ask = client.post(
-        f"/api/public/suppliers/{profile['slug']}/ask",
-        json={"question": "Avez-vous PhotoUniqueTest ?"},
-    )
+    assert mats.json()["items"][0]["image_url"] == expected_image
+    ask = client.post(f"/api/public/suppliers/{profile['slug']}/ask",
+                      json={"question": "Avez-vous PhotoUniqueTest ?"})
     assert ask.status_code == 200
-    assert ask.json()["matched_products"][0]["image_url"] == prod_img["url"]
+    assert ask.json()["matched_products"][0]["image_url"] == expected_image
 
     # Wrong purpose rejected when attaching verification document
     wrong_doc = client.post(
@@ -284,11 +238,10 @@ def test_supplier_logo_and_product_image_uploads(client):
     )
     assert wrong_doc.status_code == 400
 
-    # Deleting product cleans up its orphaned product_image file
+    # Deleting a product does not delete the shared category image.
     prod_id = created.json()["id"]
     del_prod = client.delete(f"/api/supplier/products/{prod_id}", headers=atlas_headers)
     assert del_prod.status_code == 204
-    assert client.get(f"/api/files/{prod_img['id']}").status_code == 404
 
     # Clearing logo cleans up orphaned supplier_logo file
     clear_logo = client.put(

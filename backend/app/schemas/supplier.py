@@ -121,7 +121,8 @@ class SupplierProductInput(BaseModel):
     unit_price: Decimal | None = Field(default=None, gt=0)
     availability_status: AvailabilityStatus = AvailabilityStatus.IN_STOCK
     stock_quantity: Decimal | None = Field(default=None, ge=0)
-    image_file_id: uuid.UUID | None = None
+    # Kept nullable for older clients; a supplier cannot select an image.
+    image_file_id: None = None
     is_active: bool = True
 
 

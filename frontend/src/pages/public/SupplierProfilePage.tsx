@@ -186,10 +186,10 @@ export function SupplierProfilePage() {
               {supplier.products.length > 0 ? <div id="supplier-product-list" className="sp-products">
                 {visibleProducts.map((product) => <article className="sp-product" key={product.id}>
                   <div className="sp-product-image">
-                    {product.image_url ? <img src={product.image_url} alt={product.name} loading="lazy" /> : <Package size={44} strokeWidth={1.2} aria-hidden="true" />}
+                    {product.image_url ? <img src={product.image_url} alt={`Illustration de la catégorie ${product.category_name}`} loading="lazy" /> : <Package size={44} strokeWidth={1.2} aria-hidden="true" />}
                   </div>
                   <div className="sp-product-body">
-                    <p className="sp-product-category">{product.category_name}</p>
+                    <p className="sp-product-category">{product.category_name} · Visuel illustratif</p>
                     <h3>{product.name}</h3>
                     <p className="sp-product-price">{product.price_confirmed && product.unit_price !== null ? `${product.unit_price} ${product.currency} / ${product.unit}` : "Prix sur demande"}</p>
                     <p className="sp-product-min">Commande min. : {product.min_order_qty} {product.unit}</p>
@@ -200,7 +200,7 @@ export function SupplierProfilePage() {
                 </article>)}
               </div> : supplier.categories.length > 0 ? <>
                 <div className="sp-products">{supplier.categories.map((category) => <article className="sp-product sp-specialty" key={category.id}>
-                  <Package size={36} strokeWidth={1.25} aria-hidden="true" /><h3>{category.name_fr}</h3><p>Spécialité déclarée</p>
+                  <img src={category.image_url} alt={`Illustration de ${category.name_fr}`} className="mx-auto mb-3 h-28 w-full object-contain" /><h3>{category.name_fr}</h3><p>Spécialité déclarée · Visuel illustratif</p>
                 </article>)}</div>
                 <p className="sp-catalogue-note">Le catalogue détaillé n&apos;est pas encore publié. Contactez le fournisseur pour connaître les produits disponibles.</p>
               </> : <div className="sp-catalogue-empty"><Package size={30} strokeWidth={1.3} aria-hidden="true" /><div><h3>Le catalogue se prépare.</h3><p>Ce fournisseur n&apos;a pas encore publié de produits. Contactez-le pour préciser votre besoin.</p></div></div>}

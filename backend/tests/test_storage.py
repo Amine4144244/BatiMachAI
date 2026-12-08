@@ -14,7 +14,7 @@ def test_public_image_upload_and_delete(client):
     # Unauthenticated upload rejected
     unauth = client.post(
         "/api/files/upload",
-        data={"purpose": "product_image"},
+        data={"purpose": "supplier_logo"},
         files={"file": ("ciment.png", PNG_BYTES, "image/png")},
     )
     assert unauth.status_code == 401
@@ -22,14 +22,14 @@ def test_public_image_upload_and_delete(client):
     sup_token = _login(client, "contact@atlas-materiaux.ma")
     up = client.post(
         "/api/files/upload",
-        data={"purpose": "product_image"},
+        data={"purpose": "supplier_logo"},
         files={"file": ("ciment.png", PNG_BYTES, "image/png")},
         headers={"Authorization": f"Bearer {sup_token}"},
     )
     assert up.status_code == 201
     body = up.json()
     assert body["is_public"] is True
-    assert body["url"].startswith("/uploads/public/product_image/")
+    assert body["url"].startswith("/uploads/public/supplier_logo/")
 
     # Public file accessible via download endpoint too
     dl = client.get(f"/api/files/{body['id']}")
@@ -101,7 +101,7 @@ def test_upload_validation_rejects_bad_magic_bytes_purpose_and_oversize(client):
     # Spoofed extension (executable header renamed .jpg)
     fake_jpg = client.post(
         "/api/files/upload",
-        data={"purpose": "product_image"},
+        data={"purpose": "supplier_logo"},
         files={"file": ("malware.jpg", b"MZ\x90\x00not-a-jpeg", "image/jpeg")},
         headers=headers,
     )
@@ -110,7 +110,7 @@ def test_upload_validation_rejects_bad_magic_bytes_purpose_and_oversize(client):
     # PDF rejected for public image purpose
     pdf_as_product = client.post(
         "/api/files/upload",
-        data={"purpose": "product_image"},
+        data={"purpose": "supplier_logo"},
         files={"file": ("doc.pdf", PDF_BYTES, "application/pdf")},
         headers=headers,
     )

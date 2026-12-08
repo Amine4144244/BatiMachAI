@@ -246,6 +246,10 @@ class Category(UUIDPrimaryKeyMixin, Base):
         nullable=False,
     )
 
+    image_file_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("media_files.id", ondelete="SET NULL"), nullable=True,
+    )
+
     products: Mapped[list["Product"]] = relationship(back_populates="category")
 
 

@@ -27,6 +27,10 @@ class CategoryUpsertRequest(BaseModel):
     is_active: bool = True
 
 
+class CategoryImageRequest(BaseModel):
+    image_file_id: uuid.UUID | None = None
+
+
 class AdminDocumentItem(BaseModel):
     id: uuid.UUID
     media_file_id: uuid.UUID
@@ -89,6 +93,8 @@ class AdminProductRow(BaseModel):
 
 
 class AdminCategoryRow(BaseModel):
+    image_file_id: uuid.UUID | None = None
+    image_url: str | None = None
     model_config = ConfigDict(from_attributes=True)
 
     id: uuid.UUID

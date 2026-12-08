@@ -24,9 +24,11 @@ export function MaterialCard({ item }: { item: MaterialItemPublic }) {
           <div className="relative h-36 w-full overflow-hidden bg-[#F8F9FA] border-b border-[rgba(12,6,0,0.06)]">
             <img
               src={item.image_url}
-              alt={item.name}
-              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+              alt={`Illustration de la catégorie ${item.category_name}`}
+              loading="lazy"
+              className="h-full w-full object-contain transition-transform duration-300 group-hover:scale-105"
             />
+            <span className="absolute bottom-2 left-3 rounded-full bg-white/90 px-2 py-1 text-[10px] text-[#64748B]">Visuel de catégorie</span>
             <div className="absolute right-3 top-3">
               <Badge variant={avail.variant}>{avail.label}</Badge>
             </div>

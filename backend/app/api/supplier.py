@@ -47,6 +47,7 @@ from app.schemas.supplier import (
     SupplierQuotationResponse,
     SupplierRequestDetailResponse,
 )
+from app.services.category_images import category_image_url
 from app.services.media import collect_unused_media_key, load_media_urls
 from app.services.storage import StorageService, get_storage_service
 
@@ -161,7 +162,7 @@ def _serialize_product(
     p: Product,
     media_urls: dict[uuid.UUID, str] | None = None,
 ) -> SupplierProductResponse:
-    image_url = media_urls.get(p.image_file_id) if (media_urls and p.image_file_id) else None
+    image_url = category_image_url(p.category, media_urls)
     return SupplierProductResponse(
         id=p.id,
         category_id=p.category_id,
@@ -178,7 +179,7 @@ def _serialize_product(
         currency=p.currency,
         availability_status=p.availability_status,
         stock_quantity=p.stock_quantity,
-        image_file_id=p.image_file_id,
+        image_file_id=None,
         image_url=image_url,
         price_updated_at=p.price_updated_at,
         is_active=p.is_active,
@@ -494,7 +495,7 @@ def list_supplier_products(
         .options(selectinload(Product.category))
         .order_by(Product.updated_at.desc())
     ).all()
-    media_urls = load_media_urls(db, [p.image_file_id for p in products])
+    media_urls = load_media_urls(db, [p.category.image_file_id for p in products])
     return [_serialize_product(p, media_urls) for p in products]
 
 
@@ -521,12 +522,6 @@ def create_supplier_product(
         slug = f"{base_slug}-{idx}"
         idx += 1
 
-    image_file_id = (
-        _validate_public_media(db, payload.image_file_id, "product_image", current_user)
-        if payload.image_file_id
-        else None
-    )
-
     now = datetime.now(timezone.utc)
     prod = Product(
         supplier_id=sup.id,
@@ -541,7 +536,6 @@ def create_supplier_product(
         unit_price=payload.unit_price if payload.price_confirmed else None,
         availability_status=payload.availability_status,
         stock_quantity=payload.stock_quantity,
-        image_file_id=image_file_id,
         price_updated_at=now if payload.price_confirmed else None,
         is_active=payload.is_active,
     )
@@ -551,7 +545,7 @@ def create_supplier_product(
         select(Product).where(Product.id == prod.id).options(selectinload(Product.category))
     )
     assert loaded is not None
-    return _serialize_product(loaded, load_media_urls(db, [loaded.image_file_id]))
+    return _serialize_product(loaded, load_media_urls(db, [loaded.category.image_file_id]))
 
 
 @router.put("/products/{product_id}", response_model=SupplierProductResponse)
@@ -560,7 +554,6 @@ def update_supplier_product(
     payload: SupplierProductInput,
     current_user: User = Depends(require_supplier),
     db: Session = Depends(get_db),
-    storage: StorageService = Depends(get_storage_service),
 ):
     sup = _resolve_supplier(db, current_user)
     prod = db.scalar(
@@ -580,19 +573,6 @@ def update_supplier_product(
             detail="Un tarif unitaire est requis lorsque le prix est confirmé.",
         )
 
-    old_image_id = prod.image_file_id
-    image_file_id = (
-        _validate_public_media(
-            db,
-            payload.image_file_id,
-            "product_image",
-            current_user,
-            existing_media_id=prod.image_file_id,
-        )
-        if payload.image_file_id
-        else None
-    )
-
     prod.category_id = category.id
     prod.name = payload.name.strip()
     prod.description = payload.description.strip() if payload.description else None
@@ -603,26 +583,17 @@ def update_supplier_product(
     prod.unit_price = payload.unit_price if payload.price_confirmed else None
     prod.availability_status = payload.availability_status
     prod.stock_quantity = payload.stock_quantity
-    prod.image_file_id = image_file_id
     prod.is_active = payload.is_active
     if payload.price_confirmed:
         prod.price_updated_at = datetime.now(timezone.utc)
 
-    stale_image_key = (
-        collect_unused_media_key(db, old_image_id)
-        if old_image_id and old_image_id != image_file_id
-        else None
-    )
-
     db.commit()
-    if stale_image_key:
-        storage.delete(stale_image_key)
     db.refresh(prod)
     loaded = db.scalar(
         select(Product).where(Product.id == prod.id).options(selectinload(Product.category))
     )
     assert loaded is not None
-    return _serialize_product(loaded, load_media_urls(db, [loaded.image_file_id]))
+    return _serialize_product(loaded, load_media_urls(db, [loaded.category.image_file_id]))
 
 
 @router.delete("/products/{product_id}", status_code=status.HTTP_204_NO_CONTENT)

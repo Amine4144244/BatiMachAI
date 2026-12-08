@@ -105,6 +105,7 @@ export interface CategoryPublic {
   description_fr: string | null;
   sort_order: number;
   product_count: number;
+  image_url: string;
 }
 
 export interface ProductSummaryPublic {

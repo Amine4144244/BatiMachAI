@@ -27,6 +27,8 @@ interface CategoryRow {
   synonyms: string[];
   sort_order: number;
   is_active: boolean;
+  image_file_id: string | null;
+  image_url: string;
 }
 
 export function AdminCatalogPage() {
@@ -35,6 +37,8 @@ export function AdminCatalogPage() {
   const [slug, setSlug] = useState("");
   const [nameFr, setNameFr] = useState("");
   const [synonymsText, setSynonymsText] = useState("");
+  const [imageCategoryId, setImageCategoryId] = useState<string | null>(null);
+  const [imageError, setImageError] = useState<string | null>(null);
 
   const { data: products = [], isLoading: pLoad, isError: pErr, refetch: refetchP } = useQuery({
     queryKey: ["admin", "products"],
@@ -77,6 +81,34 @@ export function AdminCatalogPage() {
       void queryClient.invalidateQueries({ queryKey: ["admin", "categories"] });
     },
   });
+
+  const handleCategoryImage = async (category: CategoryRow, file: File | null) => {
+    if (imageCategoryId) return;
+    setImageCategoryId(category.id);
+    setImageError(null);
+    try {
+      let imageId: string | null = null;
+      if (file) {
+        const body = new FormData();
+        body.append("purpose", "category_image");
+        body.append("file", file);
+        const uploaded = await apiFetch<{ id: string }>("/api/files/upload", { method: "POST", body });
+        imageId = uploaded.id;
+      }
+      await apiFetch(`/api/admin/categories/${category.id}/image`, {
+        method: "PUT", body: JSON.stringify({ image_file_id: imageId }),
+      });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["admin", "categories"] }),
+        queryClient.invalidateQueries({ queryKey: ["public"] }),
+        queryClient.invalidateQueries({ queryKey: ["supplier", "products"] }),
+      ]);
+    } catch (err) {
+      setImageError(err instanceof Error ? err.message : "Impossible de modifier l'image.");
+    } finally {
+      setImageCategoryId(null);
+    }
+  };
 
   const handleAddCat = (e: FormEvent) => {
     e.preventDefault();
@@ -175,16 +207,30 @@ export function AdminCatalogPage() {
         {tab === "categories" && (
           <div className="grid gap-6 lg:grid-cols-[1.4fr_1fr] items-start">
             <Card className="overflow-hidden">
+              <div className="p-4 text-xs text-muted border-b border-black/[0.06]">
+                Chaque image est utilisée automatiquement pour tous les produits de sa catégorie.
+                {imageError && <p role="alert" className="mt-2 text-error">{imageError}</p>}
+              </div>
               <div className="divide-y divide-black/[0.06] text-xs">
                 {categories.map((c) => (
-                  <div key={c.id} className="p-4 flex items-start justify-between gap-3">
-                    <div>
+                  <div key={c.id} className="p-4 flex flex-wrap items-start gap-4">
+                    <img src={c.image_url} alt={`Illustration de ${c.name_fr}`} className="h-24 w-28 rounded-xl bg-tint object-contain ring-1 ring-black/[0.06]" />
+                    <div className="min-w-0 flex-1">
                       <div className="font-semibold text-[#0C0600]">
                         {c.name_fr}{" "}
                         <span className="font-mono font-normal text-muted">({c.slug})</span>
                       </div>
                       <div className="mt-1 text-muted">
                         Synonymes : {c.synonyms.join(", ") || "—"}
+                      </div>
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
+                        <label className="relative inline-flex cursor-pointer items-center rounded-lg border border-black/15 px-3 py-2 font-medium hover:bg-tint">
+                          {imageCategoryId === c.id ? "Mise à jour…" : "Changer l'image"}
+                          <input type="file" accept=".jpg,.jpeg,.png,.webp" aria-label={`Changer l'image de ${c.name_fr}`}
+                            disabled={imageCategoryId !== null} className="absolute inset-0 w-full cursor-pointer opacity-0"
+                            onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void handleCategoryImage(c, file); }} />
+                        </label>
+                        {c.image_file_id && <Button size="sm" variant="ghost" disabled={imageCategoryId !== null} onClick={() => void handleCategoryImage(c, null)}>Image par défaut</Button>}
                       </div>
                     </div>
                     <Badge variant={c.is_active ? "verified" : "neutral"}>

@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_optional_user
 from app.core.database import get_db
-from app.models.catalogue import SupplierDocument, SupplierMember, SupplierBuildingPhoto
+from app.models.catalogue import Category, SupplierDocument, SupplierMember, SupplierBuildingPhoto
 from app.models.identity import MediaFile, User, UserRole
 from app.schemas.files import MediaFileResponse
 from app.services.storage import StorageService, get_storage_service
@@ -42,6 +42,10 @@ async def upload_file(
     db: Session = Depends(get_db),
     storage: StorageService = Depends(get_storage_service),
 ):
+    if purpose == "product_image":
+        raise HTTPException(403, "Les images des produits sont attribuées automatiquement par catégorie.")
+    if purpose == "category_image" and current_user.role != UserRole.ADMIN:
+        raise HTTPException(403, "Seul un administrateur peut gérer les images des catégories.")
     max_bytes = getattr(storage, "max_bytes", None)
     if purpose == "supplier_building_photo":
         raise HTTPException(400, "Utilisez la collection de photos du bâtiment pour cet envoi.")
@@ -134,6 +138,8 @@ def delete_file(
     if current_user.role != UserRole.ADMIN and media.uploaded_by_user_id != current_user.id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Suppression non autorisée.")
 
+    if db.scalar(select(Category.id).where(Category.image_file_id == file_id).limit(1)) is not None:
+        raise HTTPException(409, "Remplacez cette image depuis le catalogue administrateur.")
     storage_key = media.storage_key
     if media.purpose == "supplier_building_photo":
         raise HTTPException(409, "Supprimez cette photo depuis la collection du bâtiment.")

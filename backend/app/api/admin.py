@@ -30,11 +30,20 @@ from app.schemas.admin import (
     AdminUserRow,
     AdminVerificationItem,
     CategoryUpsertRequest,
+    CategoryImageRequest,
     ToggleActiveRequest,
     VerifySupplierRequest,
 )
 
+from app.services.category_images import category_image_url
+from app.services.media import collect_unused_media_key, load_media_urls
+from app.services.storage import StorageService, get_storage_service
+
 router = APIRouter(prefix="/api/admin", tags=["admin"])
+
+
+def _category_row(cat: Category, media_urls: dict[uuid.UUID, str]) -> AdminCategoryRow:
+    return AdminCategoryRow.model_validate(cat).model_copy(update={"image_url": category_image_url(cat, media_urls)})
 
 
 class SupplierLocationReviewRequest(BaseModel):
@@ -437,7 +446,8 @@ def list_admin_categories(
     db: Session = Depends(get_db),
 ):
     cats = db.scalars(select(Category).order_by(Category.sort_order.asc())).all()
-    return [AdminCategoryRow.model_validate(c) for c in cats]
+    media_urls = load_media_urls(db, [c.image_file_id for c in cats])
+    return [_category_row(c, media_urls) for c in cats]
 
 
 @router.post("/categories", response_model=AdminCategoryRow, status_code=status.HTTP_201_CREATED)
@@ -463,7 +473,7 @@ def create_admin_category(
     _record_audit(db, admin, "category.created", "category", str(cat.id), {"slug": slug})
     db.commit()
     db.refresh(cat)
-    return AdminCategoryRow.model_validate(cat)
+    return _category_row(cat, load_media_urls(db, [cat.image_file_id]))
 
 
 @router.patch("/categories/{category_id}", response_model=AdminCategoryRow)
@@ -485,7 +495,35 @@ def update_admin_category(
     _record_audit(db, admin, "category.updated", "category", str(cat.id), {"slug": cat.slug})
     db.commit()
     db.refresh(cat)
-    return AdminCategoryRow.model_validate(cat)
+    return _category_row(cat, load_media_urls(db, [cat.image_file_id]))
+
+
+
+@router.put("/categories/{category_id}/image", response_model=AdminCategoryRow)
+def set_category_image(
+    category_id: uuid.UUID,
+    payload: CategoryImageRequest,
+    admin: User = Depends(require_admin),
+    db: Session = Depends(get_db),
+    storage: StorageService = Depends(get_storage_service),
+):
+    cat = db.scalar(select(Category).where(Category.id == category_id).with_for_update())
+    if not cat:
+        raise HTTPException(404, "Catégorie introuvable.")
+    if payload.image_file_id:
+        media = db.get(MediaFile, payload.image_file_id)
+        if not media or not media.is_public or media.purpose != "category_image":
+            raise HTTPException(400, "Image de catégorie invalide.")
+    old_image_id = cat.image_file_id
+    cat.image_file_id = payload.image_file_id
+    stale_key = collect_unused_media_key(db, old_image_id) if old_image_id != cat.image_file_id else None
+    _record_audit(db, admin, "category.image_updated", "category", str(cat.id),
+                  {"image_file_id": str(cat.image_file_id) if cat.image_file_id else None})
+    db.commit()
+    if stale_key:
+        storage.delete(stale_key)
+    db.refresh(cat)
+    return _category_row(cat, load_media_urls(db, [cat.image_file_id]))
 
 
 @router.get("/rfqs", response_model=list[AdminRFQRow])

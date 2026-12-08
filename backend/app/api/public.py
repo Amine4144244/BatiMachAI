@@ -23,6 +23,7 @@ from app.models.catalogue import (
 from app.models.chat import Conversation, Message
 from app.models.identity import User, UserRole
 from app.services.media import load_media_urls
+from app.services.category_images import category_image_url
 from app.schemas.public import (
     CategoryPublic,
     DeliveryZonePublic,
@@ -54,7 +55,7 @@ def _slugify(text: str) -> str:
 
 
 def _to_product_summary(product: Product, media_urls: dict[uuid.UUID, str] | None = None) -> ProductSummaryPublic:
-    image_url = media_urls.get(product.image_file_id) if (media_urls and product.image_file_id) else None
+    image_url = category_image_url(product.category, media_urls)
     return ProductSummaryPublic(
         id=product.id,
         name=product.name,
@@ -88,6 +89,7 @@ def list_categories(db: Session = Depends(get_db)):
         .order_by(Category.sort_order.asc(), Category.name_fr.asc())
     ).all()
 
+    media_urls = load_media_urls(db, [cat.image_file_id for cat, _ in rows])
     return [
         CategoryPublic(
             id=cat.id,
@@ -97,6 +99,7 @@ def list_categories(db: Session = Depends(get_db)):
             description_fr=cat.description_fr,
             sort_order=cat.sort_order,
             product_count=int(count or 0),
+            image_url=category_image_url(cat, media_urls),
         )
         for cat, count in rows
     ]
@@ -208,7 +211,7 @@ def list_suppliers(
     for s in suppliers:
         for p in s.products:
             if p.is_active:
-                media_ids.append(p.image_file_id)
+                media_ids.append(p.category.image_file_id)
     media_urls = load_media_urls(db, media_ids)
 
     items: list[SupplierSummaryPublic] = []
@@ -262,7 +265,7 @@ def get_supplier_by_slug(slug: str, db: Session = Depends(get_db)):
 
     active_products = [p for p in supplier.products if p.is_active]
     media_urls = load_media_urls(db, [supplier.logo_file_id, supplier.building_image_file_id,
-                                      *(p.image_file_id for p in active_products)])
+                                      *(p.category.image_file_id for p in active_products)])
     categories_map: dict[str, Category] = {}
     for p in active_products:
         if p.category and p.category.slug not in categories_map:
@@ -319,6 +322,7 @@ def get_supplier_by_slug(slug: str, db: Session = Depends(get_db)):
                 description_fr=c.description_fr,
                 sort_order=c.sort_order,
                 product_count=sum(1 for p in active_products if p.category_id == c.id),
+                image_url=category_image_url(c, media_urls),
             )
             for c in sorted(categories_map.values(), key=lambda c: c.sort_order)
         ],
@@ -406,7 +410,7 @@ def ask_supplier_assistant(
         )
 
     top_matched = matched[:4]
-    media_urls = load_media_urls(db, [p.image_file_id for p in top_matched])
+    media_urls = load_media_urls(db, [p.category.image_file_id for p in top_matched])
     return SupplierAskResponse(
         answer="\n".join(parts),
         matched_products=[_to_product_summary(p, media_urls) for p in top_matched],
@@ -475,7 +479,7 @@ def list_materials(
         .limit(page_size)
     ).all()
 
-    media_urls = load_media_urls(db, [p.image_file_id for p in products])
+    media_urls = load_media_urls(db, [p.category.image_file_id for p in products])
     items = [
         MaterialItemPublic(
             id=p.id,
@@ -489,7 +493,7 @@ def list_materials(
             unit_price=p.unit_price if p.price_confirmed else None,
             currency=p.currency,
             availability_status=p.availability_status,
-            image_url=media_urls.get(p.image_file_id) if p.image_file_id else None,
+            image_url=category_image_url(p.category, media_urls),
             price_updated_at=p.price_updated_at,
             category_slug=p.category.slug,
             category_name=p.category.name_fr,

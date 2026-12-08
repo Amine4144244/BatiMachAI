@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ImagePlus, Package, Pencil, Plus, Trash2, X } from "lucide-react";
+import { Package, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { SupplierLayout } from "@/components/layout/SupplierLayout";
 import { Badge } from "@/components/ui/Badge";
@@ -22,7 +22,6 @@ interface SupplierProduct {
   unit_price: string | null;
   currency: string;
   availability_status: "in_stock" | "on_order" | "out_of_stock" | "unconfirmed";
-  image_file_id: string | null;
   image_url: string | null;
   updated_at: string;
 }
@@ -43,10 +42,6 @@ export function SupplierProductsPage() {
     useState<SupplierProduct["availability_status"]>("in_stock");
   const [description, setDescription] = useState("");
   const [specKeyVal, setSpecKeyVal] = useState("");
-  const [imageFileId, setImageFileId] = useState<string | null>(null);
-  const [imageUrl, setImageUrl] = useState<string | null>(null);
-  const [uploadingImage, setUploadingImage] = useState(false);
-  const [imageError, setImageError] = useState<string | null>(null);
 
   const { data: products = [], isLoading, isError, error, refetch } = useQuery({
     queryKey: ["supplier", "products"],
@@ -69,9 +64,6 @@ export function SupplierProductsPage() {
     setAvailabilityStatus("in_stock");
     setDescription("");
     setSpecKeyVal("");
-    setImageFileId(null);
-    setImageUrl(null);
-    setImageError(null);
   };
 
   const openEdit = (p: SupplierProduct) => {
@@ -89,30 +81,7 @@ export function SupplierProductsPage() {
         .map(([k, v]) => `${k}: ${v}`)
         .join(", "),
     );
-    setImageFileId(p.image_file_id);
-    setImageUrl(p.image_url);
-    setImageError(null);
     setFormOpen(true);
-  };
-
-  const handleUploadProductImage = async (file: File) => {
-    setImageError(null);
-    setUploadingImage(true);
-    try {
-      const formData = new FormData();
-      formData.append("purpose", "product_image");
-      formData.append("file", file);
-      const uploaded = await apiFetch<{ id: string; url: string }>("/api/files/upload", {
-        method: "POST",
-        body: formData,
-      });
-      setImageFileId(uploaded.id);
-      setImageUrl(uploaded.url);
-    } catch (err) {
-      setImageError(err instanceof Error ? err.message : "Échec du téléversement de l'image.");
-    } finally {
-      setUploadingImage(false);
-    }
   };
 
   const saveMutation = useMutation({
@@ -134,7 +103,6 @@ export function SupplierProductsPage() {
         price_confirmed: priceConfirmed,
         unit_price: priceConfirmed && unitPrice ? Number(unitPrice) : null,
         availability_status: availabilityStatus,
-        image_file_id: imageFileId,
         is_active: true,
       };
       if (editingId) {
@@ -425,71 +393,16 @@ export function SupplierProductsPage() {
                   />
                 </div>
 
-                {/* Product Image Upload */}
                 <div className="space-y-2">
-                  <label className="block text-xs font-medium text-ink">
-                    Image du produit (optionnel)
-                  </label>
-                  {imageUrl ? (
-                    <div className="flex items-center justify-between gap-3 rounded-xl bg-tint p-2.5 ring-1 ring-black/[0.06]">
-                      <div className="flex items-center gap-3">
-                        <img
-                          src={imageUrl}
-                          alt={name || "Aperçu produit"}
-                          className="h-14 w-14 rounded-lg object-cover ring-1 ring-black/[0.08]"
-                        />
-                        <span className="text-xs text-muted">Image prête</span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <label className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#DCDCDC] bg-white px-2.5 text-xs font-medium text-ink hover:border-[#EB7215]/60 cursor-pointer">
-                          <span>{uploadingImage ? "Envoi..." : "Changer"}</span>
-                          <input
-                            type="file"
-                            accept=".png,.jpg,.jpeg,.webp"
-                            disabled={uploadingImage}
-                            className="hidden"
-                            onChange={(e) => {
-                              const f = e.target.files?.[0];
-                              if (f) void handleUploadProductImage(f);
-                              e.target.value = "";
-                            }}
-                          />
-                        </label>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setImageFileId(null);
-                            setImageUrl(null);
-                            setImageError(null);
-                          }}
-                          className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-xs font-medium text-muted hover:text-error cursor-pointer"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <label className="flex items-center justify-center gap-2 rounded-xl border border-dashed border-black/20 bg-tint px-4 py-4 text-xs font-medium text-ink hover:border-[#EB7215] cursor-pointer transition-colors">
-                      <ImagePlus className="h-4 w-4 text-[#EB7215]" />
-                      <span>
-                        {uploadingImage
-                          ? "Téléversement en cours..."
-                          : "Ajouter une photo produit (JPG, PNG, WebP — max 10 Mo)"}
-                      </span>
-                      <input
-                        type="file"
-                        accept=".png,.jpg,.jpeg,.webp"
-                        disabled={uploadingImage}
-                        className="hidden"
-                        onChange={(e) => {
-                          const f = e.target.files?.[0];
-                          if (f) void handleUploadProductImage(f);
-                          e.target.value = "";
-                        }}
-                      />
-                    </label>
-                  )}
-                  {imageError && <p className="text-xs font-medium text-error">{imageError}</p>}
+                  <p className="text-xs font-medium text-ink">Image automatique de la catégorie</p>
+                  <div className="flex items-center gap-4 rounded-xl bg-tint p-3 ring-1 ring-black/[0.06]">
+                    {categories.find((c) => c.slug === categorySlug)?.image_url && <img
+                      src={categories.find((c) => c.slug === categorySlug)!.image_url}
+                      alt="Illustration de la catégorie sélectionnée"
+                      className="h-20 w-24 rounded-lg bg-white object-contain"
+                    />}
+                    <p className="text-xs leading-relaxed text-muted">L&apos;image est attribuée automatiquement selon la catégorie choisie. Elle est commune à tous les produits de cette catégorie.</p>
+                  </div>
                 </div>
 
                 {saveMutation.isError && (
@@ -504,7 +417,7 @@ export function SupplierProductsPage() {
                   type="submit"
                   variant="primary"
                   className="w-full"
-                  disabled={saveMutation.isPending || uploadingImage}
+                  disabled={saveMutation.isPending}
                 >
                   {saveMutation.isPending ? "Enregistrement..." : "Enregistrer"}
                 </Button>

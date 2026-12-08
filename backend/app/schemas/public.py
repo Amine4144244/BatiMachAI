@@ -17,6 +17,7 @@ class CategoryPublic(BaseModel):
     description_fr: str | None
     sort_order: int
     product_count: int = 0
+    image_url: str | None = None
 
 
 class DeliveryZonePublic(BaseModel):
