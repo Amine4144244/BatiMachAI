@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import uuid
+from copy import deepcopy
 from collections.abc import Generator
 from typing import Any
 
@@ -18,7 +19,10 @@ from app.api.deps import get_current_user, require_verified_email
 from app.core.database import get_db
 from app.core.rate_limit import enforce_rate_limit
 from app.models.chat import Conversation, Message
+from app.models.catalogue import Product
 from app.models.identity import User
+from app.services.category_images import category_image_url
+from app.services.media import load_media_urls
 from app.schemas.chat import (
     ChatMessageInput,
     ConversationCreateRequest,
@@ -31,6 +35,38 @@ from app.schemas.chat import (
 
 router = APIRouter(prefix="/api/conversations", tags=["conversations"])
 log = logging.getLogger(__name__)
+
+
+def _message_responses_with_source_images(db: Session, messages: list[Message]) -> list[MessageResponse]:
+    responses = [MessageResponse.model_validate(message) for message in messages]
+    missing_ids: set[uuid.UUID] = set()
+    for response in responses:
+        for block in response.structured_blocks:
+            if block.get("type") != "sources":
+                continue
+            for source in block.get("data", {}).get("items", []):
+                if source.get("image_url") or not source.get("product_id"):
+                    continue
+                try:
+                    missing_ids.add(uuid.UUID(source["product_id"]))
+                except (ValueError, TypeError):
+                    continue
+
+    if not missing_ids:
+        return responses
+    products = db.scalars(
+        select(Product).where(Product.id.in_(missing_ids)).options(selectinload(Product.category))
+    ).all()
+    media_urls = load_media_urls(db, (p.category.image_file_id for p in products if p.category))
+    images = {str(p.id): category_image_url(p.category, media_urls) for p in products if p.category}
+    for response in responses:
+        response.structured_blocks = deepcopy(response.structured_blocks)
+        for block in response.structured_blocks:
+            if block.get("type") == "sources":
+                for source in block.get("data", {}).get("items", []):
+                    if not source.get("image_url"):
+                        source["image_url"] = images.get(source.get("product_id"))
+    return responses
 
 
 def _get_authorized_conversation(
@@ -108,7 +144,7 @@ def create_conversation(
         context_jsonb=conv.context_jsonb,
         created_at=conv.created_at,
         updated_at=conv.updated_at,
-        messages=[MessageResponse.model_validate(m) for m in conv.messages],
+        messages=_message_responses_with_source_images(db, conv.messages),
     )
 
 
@@ -126,7 +162,7 @@ def get_conversation(
         context_jsonb=conv.context_jsonb,
         created_at=conv.created_at,
         updated_at=conv.updated_at,
-        messages=[MessageResponse.model_validate(m) for m in conv.messages],
+        messages=_message_responses_with_source_images(db, conv.messages),
     )
 
 
@@ -187,34 +223,65 @@ def send_chat_message(
     conv = _get_authorized_conversation(db, conversation_id, current_user)
 
     user_text = (payload.content or "").strip()
-    if user_text:
-        user_msg = Message(
-            conversation_id=conv.id,
-            role="user",
-            content=user_text,
-            structured_blocks=[],
-        )
-        db.add(user_msg)
-        if conv.title == "Nouvelle recherche":
-            conv.title = user_text[:72] + ("..." if len(user_text) > 72 else "")
-        db.commit()
-        db.refresh(conv)
-    elif not payload.trigger_pending:
+    if not user_text and not payload.trigger_pending:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Le message ne peut pas être vide.",
         )
 
-    if payload.trigger_pending and not user_text:
-        # A hero-search message can be picked up by more than one mounted chat
-        # view. Claim it for this transaction so only one worker generates its
-        # assistant response, including across API processes.
-        lock_key = int.from_bytes(conv.id.bytes[:8], "big", signed=True)
-        claimed = db.scalar(text("SELECT pg_try_advisory_xact_lock(:key)"), {"key": lock_key})
-        if not claimed:
-            db.rollback()
-            raise HTTPException(status_code=status.HTTP_409_CONFLICT,
-                                detail="Une réponse est déjà en cours pour cette conversation.")
+    # Keep one transaction and conversation lock through generation. A retry
+    # cannot insert a second user message while the first answer is streaming.
+    lock_key = int.from_bytes(conv.id.bytes[:8], "big", signed=True)
+    claimed = db.scalar(text("SELECT pg_try_advisory_xact_lock(:key)"), {"key": lock_key})
+    if not claimed:
+        db.rollback()
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                            detail="Une réponse est déjà en cours pour cette conversation.")
+
+    if user_text:
+        previous_user = None
+        if payload.request_id:
+            previous_user = db.scalar(select(Message).where(
+                Message.conversation_id == conv.id,
+                Message.role == "user",
+                Message.request_id == payload.request_id,
+            ))
+        if previous_user:
+            if previous_user.content != user_text:
+                db.rollback()
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                                    detail="Identifiant de demande déjà utilisé pour un autre message.")
+            previous_answer = db.scalar(select(Message).where(
+                Message.conversation_id == conv.id,
+                Message.role == "assistant",
+                Message.request_id == payload.request_id,
+            ))
+            if previous_answer:
+                db.rollback()
+                return StreamingResponse(
+                    iter([_format_sse("done", {"already_answered": True,
+                                               "message_id": str(previous_answer.id)})]),
+                    media_type="text/event-stream",
+                    headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+                )
+            latest_id = db.scalar(select(Message.id).where(Message.conversation_id == conv.id)
+                                  .order_by(Message.created_at.desc(), Message.id.desc()).limit(1))
+            if latest_id != previous_user.id:
+                db.rollback()
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                                    detail="Cette demande ne peut plus être reprise après un autre message.")
+        else:
+            db.add(Message(
+                conversation_id=conv.id,
+                role="user",
+                request_id=payload.request_id,
+                content=user_text,
+                structured_blocks=[],
+            ))
+            if conv.title == "Nouvelle recherche":
+                conv.title = user_text[:72] + ("..." if len(user_text) > 72 else "")
+            db.flush()
+    else:
         latest_role = db.scalar(
             select(Message.role).where(Message.conversation_id == conv.id)
             .order_by(Message.created_at.desc(), Message.id.desc()).limit(1)
@@ -229,7 +296,8 @@ def send_chat_message(
 
     history = [
         {"role": m.role, "content": m.content}
-        for m in conv.messages
+        for m in db.scalars(select(Message).where(Message.conversation_id == conv.id)
+                            .order_by(Message.created_at, Message.id)).all()
         if m.role in ("user", "assistant") and m.content
     ]
 
@@ -252,6 +320,7 @@ def send_chat_message(
                     assistant_msg = Message(
                         conversation_id=conv.id,
                         role="assistant",
+                        request_id=payload.request_id if user_text else None,
                         content=final_text,
                         structured_blocks=blocks,
                     )
@@ -268,7 +337,14 @@ def send_chat_message(
                     )
                     break
         except Exception:
-            db.rollback()
+            if user_text:
+                # Keep the submitted message for a retry with the same key.
+                try:
+                    db.commit()
+                except Exception:
+                    db.rollback()
+            else:
+                db.rollback()
             log.exception("Chat turn failed")
             yield _format_sse("error", {"detail": "Impossible de traiter la demande pour le moment."})
 

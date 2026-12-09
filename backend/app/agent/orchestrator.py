@@ -34,9 +34,39 @@ _FRENCH_REQUEST_RE = re.compile(
 _DARIJA_LATIN_RE = re.compile(r"\b(?:bghit|dyal|dial|sima|kanqleb|kan9leb|chhal|wach|3afak)\b", re.IGNORECASE)
 _ARABIC_RE = re.compile(r"[\u0600-\u06ff]")
 _PROCUREMENT_RE = re.compile(
-    r"\b(?:cherche|besoin|trouve|compare|devis|fournisseur|matériau|matériaux|produit|prix|chantier|sacs?|ciment)\b",
+    r"\b(?:cherche|besoin|trouve|compare|devis|fournisseur|matériau|matériaux|produit|prix|chantier|sacs?|ciment|bghit|dyal|sima|kanqleb|kan9leb|chhal)\b|"
+    r"(?:إسمنت|اسمنت|كيس|أكياس|مورد|الثمن|الدار البيضاء)",
     re.IGNORECASE,
 )
+_CITATION_RE = re.compile(r"\[(\d+)\]")
+
+
+def _renumber_sources(blocks: list[dict[str, Any]], tool_result: Any, collected_blocks: list[dict[str, Any]]) -> set[int]:
+    """Give every source in this turn a unique number and sync the model payload."""
+    existing = {
+        int(item["number"])
+        for block in collected_blocks if block.get("type") == "sources"
+        for item in block.get("data", {}).get("items", [])
+        if str(item.get("number", "")).isdigit()
+    }
+    next_number = max(existing, default=0) + 1
+    assigned: set[int] = set()
+    for block in blocks:
+        if block.get("type") != "sources":
+            continue
+        for item in block.get("data", {}).get("items", []):
+            item["number"] = next_number
+            assigned.add(next_number)
+            next_number += 1
+    if isinstance(tool_result, dict) and "sources" in tool_result:
+        tool_result["sources"] = [item for block in blocks if block.get("type") == "sources"
+                                  for item in block.get("data", {}).get("items", [])]
+    return assigned
+
+
+def _valid_citations(text: str, source_numbers: set[int]) -> bool:
+    citations = [int(number) for number in _CITATION_RE.findall(text)]
+    return bool(citations) and all(number in source_numbers for number in citations)
 
 
 def _select_chat_model(history_messages: list[dict[str, str]]) -> str:
@@ -217,6 +247,7 @@ STYLE DE RÉPONSE OBLIGATOIRE :
 RÈGLES DE FIABILITÉ STRICTES :
 1. N'invente JAMAIS de fournisseur, prix, stock ou délai de livraison. Utilise uniquement les résultats retournés par tes outils.
 2. Si un prix n'est pas confirmé, indique clairement « Prix sur demande ».
+2a. N'affirme jamais que la quantité demandée est disponible si le stock chiffré est absent ou inférieur à cette quantité. Dans ce cas, indique que le stock exact reste à confirmer.
 3. Explique toujours brièvement pourquoi les fournisseurs proposés correspondent (ville, livraison, vérification, produit).
 4. Ne soumets jamais une demande commerciale sans confirmation utilisateur : utilise `prepare_rfq_draft` pour préparer une carte de validation.
 5. Lorsque l'utilisateur décrit un besoin : appelle `extract_requirements` ET `search_suppliers` en parallèle dans le même tour (ou `suggest_follow_up_options` si une précision clé manque, comme le type de ciment ou la ville).
@@ -285,6 +316,9 @@ def run_agent_turn(
 
     context_state: dict[str, Any] = dict(conversation.context_jsonb or {})
     collected_blocks: list[dict[str, Any]] = []
+    source_numbers: set[int] = set()
+    catalogue_searched = False
+    catalogue_result_count: int | None = None
 
     context_note = f"Contexte actuel enregistré : {json.dumps(context_state, ensure_ascii=False)}"
     if selected_supplier_ids:
@@ -299,6 +333,7 @@ def run_agent_turn(
 
     final_text = ""
     streamed = False
+    displayed_text = ""
     for _step in range(3):
         started_at = time.perf_counter()
         resp, model = _create_chat_completion(
@@ -360,6 +395,9 @@ def run_agent_turn(
             elif fn_name == "search_suppliers":
                 yield {"event": "status", "data": {"label": "Recherche de fournisseurs vérifiés..."}}
                 tool_result, new_blocks = search_suppliers_tool(db, fn_args)
+                catalogue_searched = True
+                catalogue_result_count = int(tool_result.get("count", 0))
+                source_numbers.update(_renumber_sources(new_blocks, tool_result, collected_blocks))
                 for b in new_blocks:
                     collected_blocks.append(b)
                     yield {"event": "block", "data": {"block": b}}
@@ -367,6 +405,7 @@ def run_agent_turn(
             elif fn_name == "get_supplier_details":
                 yield {"event": "status", "data": {"label": "Consultation de la fiche fournisseur..."}}
                 tool_result, new_blocks = get_supplier_details_tool(db, fn_args)
+                source_numbers.update(_renumber_sources(new_blocks, tool_result, collected_blocks))
                 for b in new_blocks:
                     collected_blocks.append(b)
                     yield {"event": "block", "data": {"block": b}}
@@ -374,6 +413,7 @@ def run_agent_turn(
             elif fn_name == "compare_suppliers":
                 yield {"event": "status", "data": {"label": "Comparaison des fournisseurs..."}}
                 tool_result, new_blocks = compare_suppliers_tool(db, fn_args)
+                source_numbers.update(_renumber_sources(new_blocks, tool_result, collected_blocks))
                 for b in new_blocks:
                     collected_blocks.append(b)
                     yield {"event": "block", "data": {"block": b}}
@@ -420,6 +460,27 @@ def run_agent_turn(
         if completed_tool_names - {"extract_requirements"}:
             break
 
+    # Procurement answers must be based on the live catalogue even when the
+    # model declines to call its search tool or calls an unrelated tool only.
+    if _PROCUREMENT_RE.search(latest_user_text) and not catalogue_searched:
+        yield {"event": "status", "data": {"label": "Recherche dans le catalogue..."}}
+        tool_result, new_blocks = search_suppliers_tool(db, {"query": latest_user_text})
+        catalogue_searched = True
+        catalogue_result_count = int(tool_result.get("count", 0))
+        source_numbers.update(_renumber_sources(new_blocks, tool_result, collected_blocks))
+        for block in new_blocks:
+            collected_blocks.append(block)
+            yield {"event": "block", "data": {"block": block}}
+        messages.append({"role": "system", "content":
+                         "Recherche catalogue obligatoire effectuée. Réponds uniquement avec ces résultats, "
+                         "et cite chaque affirmation fournisseur/produit avec un numéro source valide : "
+                         + json.dumps(tool_result, ensure_ascii=False)})
+        final_text = ""
+
+    no_catalogue_matches = _PROCUREMENT_RE.search(latest_user_text) and catalogue_result_count == 0
+    if no_catalogue_matches:
+        final_text = "Aucun fournisseur ou produit correspondant n’a été trouvé dans le catalogue. Je ne peux donc pas confirmer de prix, de stock ou de disponibilité pour cette demande."
+
     if not final_text:
         yield {"event": "status", "data": {"label": "Rédaction de la réponse..."}}
         started_at = time.perf_counter()
@@ -445,10 +506,21 @@ def run_agent_turn(
                 final_text += delta
                 cleaned_delta = clean_stream_delta(delta)
                 if cleaned_delta:
+                    displayed_text += cleaned_delta
                     yield {"event": "delta", "data": {"text": cleaned_delta}}
         log.info("Chat final response completed in %.1fs (model %s)", time.perf_counter() - started_at, model)
 
     final_text = clean_agent_text(final_text)
+    if _PROCUREMENT_RE.search(latest_user_text) and catalogue_result_count and not _valid_citations(final_text, source_numbers):
+        source_list = ", ".join(f"[{n}]" for n in sorted(source_numbers))
+        if not source_numbers:
+            final_text = "Je ne peux pas confirmer ces résultats car aucune source du catalogue n’est disponible."
+        elif not final_text or not _CITATION_RE.search(final_text):
+            final_text = f"Les résultats correspondants sont présentés dans les sources du catalogue {source_list}."
+        else:
+            final_text = f"Je ne peux pas confirmer cette réponse avec les sources disponibles. Consultez les résultats du catalogue {source_list}."
+    if streamed and final_text != displayed_text:
+        yield {"event": "replace", "data": {"text": final_text}}
     if not streamed:
         chunk_size = 40
         for i in range(0, len(final_text), chunk_size):

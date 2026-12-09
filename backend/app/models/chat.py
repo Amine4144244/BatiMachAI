@@ -39,6 +39,7 @@ class Message(UUIDPrimaryKeyMixin, Base):
         nullable=False,
     )
     role: Mapped[str] = mapped_column(String(24), nullable=False)
+    request_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     content: Mapped[str] = mapped_column(Text, default="", nullable=False)
     structured_blocks: Mapped[list] = mapped_column(JSONB, default=list, nullable=False)
     created_at: Mapped[datetime] = mapped_column(

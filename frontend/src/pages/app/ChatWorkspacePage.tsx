@@ -9,6 +9,9 @@ import {
   Send,
   Sparkles,
   User,
+  ArrowUpRight,
+  Boxes,
+  BookOpenText,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
@@ -16,6 +19,7 @@ import { apiFetch, fetchWithAuthRetry } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import type {
   ChatMessage,
+  CatalogueSource,
   ConversationDetail,
   ConversationSummary,
   ProcurementContext,
@@ -23,6 +27,8 @@ import type {
   StructuredBlock,
 } from "@/types/chat";
 import { ContextPanel } from "@/components/chat/ContextPanel";
+import { CatalogueSourcesPanel, type SourceGroup } from "@/components/chat/CatalogueSourcesPanel";
+import { CitationText } from "@/components/chat/CitationText";
 import { ConversationSidebar } from "@/components/chat/ConversationSidebar";
 import { StructuredBlocksList } from "@/components/chat/StructuredBlocks";
 import { AuthModal } from "@/components/auth/AuthModal";
@@ -30,6 +36,7 @@ import { EmailVerificationBanner } from "@/components/auth/EmailVerificationBann
 import { EmailVerificationOtpForm } from "@/components/auth/EmailVerificationOtpForm";
 import { Button } from "@/components/ui/Button";
 import { ErrorState, Skeleton } from "@/components/ui/StateBlocks";
+import "./ChatWorkspacePage.css";
 
 const EMPTY_SUGGESTIONS = [
   "Je cherche 500 sacs de ciment à Casablanca.",
@@ -57,6 +64,10 @@ function formatCleanChatText(raw: string): string {
     .join("\n\n");
 }
 
+function getSources(blocks: StructuredBlock[]): CatalogueSource[] {
+  return blocks.flatMap((block) => block.type === "sources" ? block.data.items : []);
+}
+
 export function ChatWorkspacePage() {
   const { conversationId } = useParams<{ conversationId: string }>();
   const navigate = useNavigate();
@@ -67,6 +78,7 @@ export function ChatWorkspacePage() {
   const [rightOpen, setRightOpen] = useState(true);
   const [mobileLeftOpen, setMobileLeftOpen] = useState(false);
   const [mobileRightOpen, setMobileRightOpen] = useState(false);
+  const [contextEditorOpen, setContextEditorOpen] = useState(false);
 
   const [input, setInput] = useState("");
   const [selectedSupplierIds, setSelectedSupplierIds] = useState<string[]>([]);
@@ -80,6 +92,8 @@ export function ChatWorkspacePage() {
   const [createdRfq, setCreatedRfq] = useState<{ id: string; reference: string } | null>(null);
   const autoTriggeredRef = useRef<string | null>(null);
   const activeStreamRef = useRef(false);
+  const creatingConversationRef = useRef(false);
+  const [createAttempt, setCreateAttempt] = useState(0);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
   const { data: conversations = [] } = useQuery({
@@ -90,17 +104,25 @@ export function ChatWorkspacePage() {
 
   // Redirect /app/chat without ID to a new or latest conversation (verified & authenticated only)
   useEffect(() => {
-    if (user && user.email_verified && !conversationId) {
+    if (conversationId) {
+      creatingConversationRef.current = false;
+    } else if (user && user.email_verified && !creatingConversationRef.current) {
+      creatingConversationRef.current = true;
       void (async () => {
-        const created = await apiFetch<ConversationDetail>("/api/conversations", {
-          method: "POST",
-          body: JSON.stringify({}),
-        });
-        await queryClient.invalidateQueries({ queryKey: ["conversations"] });
-        navigate(`/app/chat/${created.id}`, { replace: true });
+        try {
+          const created = await apiFetch<ConversationDetail>("/api/conversations", {
+            method: "POST",
+            body: JSON.stringify({}),
+          });
+          await queryClient.invalidateQueries({ queryKey: ["conversations"] });
+          navigate(`/app/chat/${created.id}`, { replace: true });
+        } catch (err) {
+          creatingConversationRef.current = false;
+          setStreamError(err instanceof Error ? err.message : "Impossible de créer la conversation.");
+        }
       })();
     }
-  }, [user, conversationId, navigate, queryClient]);
+  }, [user, conversationId, navigate, queryClient, createAttempt]);
 
   const {
     data: activeConv,
@@ -119,7 +141,7 @@ export function ChatWorkspacePage() {
   }, [activeConv?.messages.length, streamingText, streamingBlocks.length]);
 
   const streamAgentTurn = useCallback(
-    async (opts: { content?: string; triggerPending?: boolean; supplierIds?: string[] }) => {
+    async (opts: { content?: string; triggerPending?: boolean; supplierIds?: string[]; requestId?: string }) => {
       if (!conversationId || activeStreamRef.current) return;
       activeStreamRef.current = true;
       setStreamError(null);
@@ -133,6 +155,7 @@ export function ChatWorkspacePage() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             content: opts.content ?? null,
+            request_id: opts.requestId ?? null,
             trigger_pending: Boolean(opts.triggerPending),
             selected_supplier_ids: opts.supplierIds ?? selectedSupplierIds,
           }),
@@ -178,6 +201,8 @@ export function ChatWorkspacePage() {
             } else if (currentEvent === "delta") {
               setStreamingStatus(null);
               setStreamingText((prev) => prev + (payload.text ?? ""));
+            } else if (currentEvent === "replace") {
+              setStreamingText(payload.text ?? "");
             } else if (currentEvent === "error") {
               setStreamError(payload.detail ?? "Erreur de l'agent IA.");
             } else if (currentEvent === "done") {
@@ -235,7 +260,7 @@ export function ChatWorkspacePage() {
     });
 
     setInput("");
-    await streamAgentTurn({ content: trimmed, supplierIds });
+    await streamAgentTurn({ content: trimmed, supplierIds, requestId: crypto.randomUUID() });
   };
 
   const handleFormSubmit = (e: FormEvent) => {
@@ -303,10 +328,9 @@ export function ChatWorkspacePage() {
     const city = (draft.delivery_city || activeConv?.context_jsonb?.city || "").trim();
     if (!city) {
       setStreamError(
-        "Veuillez indiquer la ville de livraison dans le panneau « Contexte chantier » avant d'envoyer le devis.",
+        "Veuillez indiquer la ville de livraison dans les besoins du chantier avant d'envoyer le devis.",
       );
-      setRightOpen(true);
-      setMobileRightOpen(true);
+      setContextEditorOpen(true);
       return;
     }
 
@@ -354,8 +378,29 @@ export function ChatWorkspacePage() {
     void submitRfqDraft(draft);
   };
 
+  const renderBlocks = (blocks: StructuredBlock[]) => (
+    <StructuredBlocksList
+      blocks={blocks.filter((block) => block.type !== "sources")}
+      selectedSupplierIds={selectedSupplierIds}
+      onToggleSupplier={handleToggleSupplier}
+      onSelectFollowUp={(option) => void handleSendText(option)}
+      onOpenContextPanel={() => setContextEditorOpen(true)}
+      onCompareSelected={() => void handleSendText("Compare les fournisseurs sélectionnés.")}
+      onPrepareRFQ={() => void handleSendText("Prépare une demande de devis (RFQ) pour les fournisseurs sélectionnés.")}
+      onConfirmRFQ={handleConfirmRFQ}
+    />
+  );
+
   const isStreaming = Boolean(streamingStatus || streamingText || streamingBlocks.length > 0);
   const messages = activeConv?.messages ?? [];
+  const sourceGroups: SourceGroup[] = messages
+    .filter((message) => message.role === "assistant")
+    .map((message, index) => ({ id: message.id, label: `Réponse ${index + 1}`, items: getSources(message.structured_blocks) }))
+    .filter((group) => group.items.length > 0);
+  const liveSources = getSources(streamingBlocks);
+  if (liveSources.length > 0) {
+    sourceGroups.push({ id: "streaming", label: "Réponse en cours", items: liveSources });
+  }
 
   if (!authLoading && !user) {
     return (
@@ -419,7 +464,7 @@ export function ChatWorkspacePage() {
   }
 
   return (
-    <div className="flex h-screen overflow-hidden bg-offwhite text-navy">
+    <div className="bm-answer-engine flex h-screen overflow-hidden text-navy">
       {/* Desktop Left Sidebar */}
       {leftOpen && (
         <aside className="hidden lg:block shrink-0">
@@ -435,9 +480,9 @@ export function ChatWorkspacePage() {
       )}
 
       {/* Center Chat Area */}
-      <div className="flex flex-1 flex-col min-w-0">
+      <div className="bm-answer-main flex flex-1 flex-col min-w-0">
         {/* Top bar */}
-        <header className="flex h-14 items-center justify-between border-b border-concrete bg-white px-3 sm:px-5 shrink-0">
+        <header className="bm-answer-header flex h-16 items-center justify-between border-b border-concrete bg-white px-3 sm:px-7 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
@@ -459,18 +504,21 @@ export function ChatWorkspacePage() {
                 <PanelLeftOpen className="h-4 w-4" />
               )}
             </button>
-            <h1 className="truncate font-heading text-sm font-bold text-navy">
-              {activeConv?.title ?? "Espace Achats IA"}
-            </h1>
+            <div className="min-w-0">
+              <div className="bm-eyebrow hidden sm:block">BATIMATCH / RECHERCHE</div>
+              <h1 className="truncate font-heading text-sm font-semibold text-navy">
+                {activeConv?.title ?? "Nouvelle recherche"}
+              </h1>
+            </div>
           </div>
 
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => setMobileRightOpen(true)}
-              className="lg:hidden rounded-lg border border-concrete px-2.5 py-1.5 text-xs font-medium text-navy"
+              className="lg:hidden inline-flex items-center gap-1.5 rounded-lg border border-concrete px-2.5 py-1.5 text-xs font-medium text-navy"
             >
-              Contexte
+              <BookOpenText className="h-4 w-4" /> Sources
             </button>
             <button
               type="button"
@@ -482,7 +530,7 @@ export function ChatWorkspacePage() {
               ) : (
                 <PanelRightOpen className="h-4 w-4" />
               )}
-              Contexte chantier
+              Sources du catalogue
             </button>
           </div>
         </header>
@@ -490,8 +538,8 @@ export function ChatWorkspacePage() {
         <EmailVerificationBanner compact />
 
         {/* Messages stream */}
-        <div className="flex-1 overflow-y-auto px-4 py-6 sm:px-6">
-          <div className="mx-auto max-w-3xl space-y-6">
+        <div className="bm-answer-scroll flex-1 overflow-y-auto px-4 py-7 sm:px-8">
+          <div className="mx-auto max-w-[850px] space-y-9">
             {convLoading && (
               <div className="space-y-4">
                 <Skeleton className="h-16 w-3/4 ml-auto" />
@@ -509,28 +557,16 @@ export function ChatWorkspacePage() {
             )}
 
             {!convLoading && !convError && messages.length === 0 && !isStreaming && (
-              <div className="py-10 text-center space-y-6">
-                <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-[12px] bg-navy text-orange">
-                  <Sparkles className="h-6 w-6" />
-                </div>
-                <div>
-                  <h2 className="font-heading text-2xl font-bold text-navy">
-                    Que recherchez-vous pour votre chantier ?
-                  </h2>
-                  <p className="mx-auto mt-2 max-w-lg text-sm text-navy/70">
-                    Décrivez votre besoin en matériaux, quantités et localisation. Notre assistant
-                    vous aidera à trouver les fournisseurs adaptés.
-                  </p>
-                </div>
-                <div className="grid gap-2.5 sm:grid-cols-2 text-left max-w-2xl mx-auto">
-                  {EMPTY_SUGGESTIONS.map((s) => (
-                    <button
-                      key={s}
-                      type="button"
-                      onClick={() => void handleSendText(s)}
-                      className="rounded-[12px] border border-concrete bg-white p-3.5 text-xs font-medium text-navy hover:border-orange transition-colors cursor-pointer"
-                    >
-                      {s}
+              <div className="bm-empty-state">
+                <div className="bm-empty-mark" aria-hidden="true"><Boxes className="h-6 w-6" /></div>
+                <p className="bm-eyebrow">VOTRE CATALOGUE BTP, EN DIRECT</p>
+                <h2>Que cherchez-vous<br /><span>pour votre chantier&nbsp;?</span></h2>
+                <p className="bm-empty-intro">Décrivez un matériau, une quantité et une ville. BatiMatch recherche dans le catalogue fournisseur et cite les fiches utilisées.</p>
+                <div className="bm-suggestion-label">COMMENCER AVEC UNE QUESTION</div>
+                <div className="bm-suggestion-grid">
+                  {EMPTY_SUGGESTIONS.map((suggestion) => (
+                    <button key={suggestion} type="button" onClick={() => void handleSendText(suggestion)} className="bm-suggestion">
+                      <span>{suggestion}</span><ArrowUpRight className="h-4 w-4 shrink-0" aria-hidden="true" />
                     </button>
                   ))}
                 </div>
@@ -540,12 +576,12 @@ export function ChatWorkspacePage() {
             {messages.map((msg) => {
               if (msg.role === "user") {
                 return (
-                  <div key={msg.id} className="flex justify-end">
-                    <div className="flex items-start gap-2.5 max-w-[82%]">
-                      <div className="rounded-[14px] bg-navy px-4 py-3 text-sm text-white whitespace-pre-wrap">
+                  <div key={msg.id} className="bm-user-turn flex justify-end">
+                    <div className="flex items-start gap-2.5 max-w-[88%]">
+                      <div className="bm-user-message px-4 py-3 text-sm text-white whitespace-pre-wrap">
                         {msg.content}
                       </div>
-                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-concrete text-navy">
+                      <div className="bm-user-avatar flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-navy">
                         <User className="h-4 w-4" />
                       </div>
                     </div>
@@ -554,70 +590,38 @@ export function ChatWorkspacePage() {
               }
 
               return (
-                <div key={msg.id} className="flex items-start gap-3">
-                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-white border border-concrete text-orange">
+                <div key={msg.id} className="bm-assistant-turn flex items-start gap-4">
+                  <div className="bm-assistant-mark flex h-9 w-9 shrink-0 items-center justify-center text-orange">
                     <Sparkles className="h-4 w-4" />
                   </div>
                   <div className="flex-1 min-w-0">
+                    <div className="bm-answer-label">RÉPONSE BATIMATCH</div>
                     {msg.content && (
-                      <div className="rounded-[14px] border border-concrete bg-white px-4 py-3 text-[13.5px] leading-relaxed text-navy whitespace-pre-wrap">
-                        {formatCleanChatText(msg.content)}
+                      <div className="bm-answer-prose text-[15px] leading-relaxed text-navy whitespace-pre-wrap">
+                        <CitationText text={formatCleanChatText(msg.content)} sources={getSources(msg.structured_blocks)} />
                       </div>
                     )}
-                    <StructuredBlocksList
-                      blocks={msg.structured_blocks}
-                      selectedSupplierIds={selectedSupplierIds}
-                      onToggleSupplier={handleToggleSupplier}
-                      onSelectFollowUp={(opt) => void handleSendText(opt)}
-                      onOpenContextPanel={() => {
-                        setRightOpen(true);
-                        setMobileRightOpen(true);
-                      }}
-                      onCompareSelected={() =>
-                        void handleSendText("Compare les fournisseurs sélectionnés.")
-                      }
-                      onPrepareRFQ={() =>
-                        void handleSendText(
-                          "Prépare une demande de devis (RFQ) pour les fournisseurs sélectionnés.",
-                        )
-                      }
-                      onConfirmRFQ={handleConfirmRFQ}
-                    />
+                    {renderBlocks(msg.structured_blocks)}
                   </div>
                 </div>
               );
             })}
 
             {isStreaming && (
-              <div className="flex items-start gap-3">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] bg-white border border-concrete text-orange">
+              <div className="bm-assistant-turn flex items-start gap-4">
+                <div className="bm-assistant-mark flex h-9 w-9 shrink-0 items-center justify-center text-orange">
                   <Sparkles className="h-4 w-4 animate-pulse" />
                 </div>
                 <div className="flex-1 min-w-0 space-y-2">
                   {streamingStatus && (
-                    <div className="text-xs font-medium text-navy/65">{streamingStatus}</div>
+                    <div className="bm-stream-status text-xs font-medium text-navy/65">{streamingStatus}</div>
                   )}
                   {streamingText && (
-                    <div className="rounded-[14px] border border-concrete bg-white px-4 py-3 text-[13.5px] leading-relaxed text-navy whitespace-pre-wrap">
-                      {formatCleanChatText(streamingText)}
+                    <div className="bm-answer-prose text-[15px] leading-relaxed text-navy whitespace-pre-wrap">
+                      <CitationText text={formatCleanChatText(streamingText)} sources={liveSources} />
                     </div>
                   )}
-                  <StructuredBlocksList
-                    blocks={streamingBlocks}
-                    selectedSupplierIds={selectedSupplierIds}
-                    onToggleSupplier={handleToggleSupplier}
-                    onSelectFollowUp={(opt) => void handleSendText(opt)}
-                    onOpenContextPanel={() => setRightOpen(true)}
-                    onCompareSelected={() =>
-                      void handleSendText("Compare les fournisseurs sélectionnés.")
-                    }
-                    onPrepareRFQ={() =>
-                      void handleSendText(
-                        "Prépare une demande de devis (RFQ) pour les fournisseurs sélectionnés.",
-                      )
-                    }
-                    onConfirmRFQ={handleConfirmRFQ}
-                  />
+                  {renderBlocks(streamingBlocks)}
                 </div>
               </div>
             )}
@@ -625,6 +629,11 @@ export function ChatWorkspacePage() {
             {streamError && (
               <div className="rounded-[12px] border border-error/35 bg-error/10 p-3.5 text-xs font-medium text-error">
                 {streamError}
+                {!conversationId && (
+                  <Button size="sm" variant="outline" onClick={() => { setStreamError(null); setCreateAttempt((value) => value + 1); }}>
+                    Réessayer
+                  </Button>
+                )}
               </div>
             )}
 
@@ -655,20 +664,21 @@ export function ChatWorkspacePage() {
         </div>
 
         {/* Fixed bottom composer */}
-        <div className="border-t border-concrete bg-white px-4 py-3 sm:px-6 shrink-0">
-          <form onSubmit={handleFormSubmit} className="mx-auto max-w-3xl flex items-end gap-2.5">
+        <div className="bm-composer-wrap px-4 py-4 sm:px-8 shrink-0">
+          <form onSubmit={handleFormSubmit} className="bm-composer mx-auto max-w-[850px] flex items-end gap-2.5">
             <textarea
               rows={1}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="Décrivez ce dont vous avez besoin..."
-              className="flex-1 max-h-40 min-h-[44px] resize-y rounded-[12px] border border-concrete bg-offwhite px-3.5 py-2.5 text-sm text-navy placeholder:text-navy/45 focus:border-navy focus:bg-white focus:outline-none"
+              placeholder="Posez une question sur les produits, les prix ou les fournisseurs…"
+              className="bm-composer-input flex-1 max-h-40 min-h-[48px] resize-y px-3.5 py-3 text-sm text-navy placeholder:text-navy/45 focus:outline-none"
             />
             <Button
               type="submit"
               variant="primary"
               size="md"
+              className="bm-send-button"
               disabled={!input.trim() || Boolean(streamingStatus)}
               aria-label="Envoyer"
             >
@@ -678,12 +688,11 @@ export function ChatWorkspacePage() {
         </div>
       </div>
 
-      {/* Desktop Right Context Panel */}
-      {rightOpen && activeConv && (
+      {/* Desktop catalogue sources */}
+      {rightOpen && (
         <aside className="hidden lg:block shrink-0">
-          <ContextPanel
-            context={activeConv.context_jsonb || {}}
-            onSave={handleSaveContext}
+          <CatalogueSourcesPanel
+            groups={sourceGroups}
             onClose={() => setRightOpen(false)}
           />
         </aside>
@@ -713,18 +722,28 @@ export function ChatWorkspacePage() {
         </div>
       )}
 
-      {/* Mobile Right Context Sheet */}
-      {mobileRightOpen && activeConv && (
+      {/* Mobile catalogue sources */}
+      {mobileRightOpen && (
         <div className="fixed inset-0 z-50 flex justify-end lg:hidden">
           <div
             className="fixed inset-0 bg-navy/40"
             onClick={() => setMobileRightOpen(false)}
           />
           <div className="relative z-10 h-full">
+            <CatalogueSourcesPanel groups={sourceGroups} onClose={() => setMobileRightOpen(false)} />
+          </div>
+        </div>
+      )}
+
+      {/* Needs editor, opened only from an answer or RFQ review. */}
+      {contextEditorOpen && activeConv && (
+        <div className="fixed inset-0 z-50 flex justify-end">
+          <div className="fixed inset-0 bg-navy/40" onClick={() => setContextEditorOpen(false)} />
+          <div className="relative z-10 h-full">
             <ContextPanel
               context={activeConv.context_jsonb || {}}
-              onSave={handleSaveContext}
-              onClose={() => setMobileRightOpen(false)}
+              onSave={async (updated) => { await handleSaveContext(updated); setContextEditorOpen(false); }}
+              onClose={() => setContextEditorOpen(false)}
             />
           </div>
         </div>

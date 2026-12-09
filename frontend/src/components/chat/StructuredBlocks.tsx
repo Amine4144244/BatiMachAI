@@ -46,20 +46,27 @@ export function StructuredBlocksList({
   return (
     <div className="mt-3 space-y-3">
       {blocks.map((block, index) => {
-        if (block.type === "sources") {
+        if (block.type === "search_status") {
+          const { mode, indexed_products, worker } = block.data;
+          const label = mode === "hybrid"
+            ? "Recherche catalogue par mots-clés et similarité"
+            : "Recherche catalogue par mots-clés uniquement";
+          const detail = mode === "lexical"
+            ? worker === "stopped" || worker === "error"
+              ? "L’indexation des produits est momentanément indisponible."
+              : indexed_products === 0
+                ? "L’index sémantique n’est pas encore prêt."
+                : "La recherche sémantique est momentanément indisponible."
+            : worker === "stopped" || worker === "error"
+              ? "L’indexation des nouveaux produits est momentanément indisponible."
+              : null;
           return (
-            <div key={index} className="rounded-[12px] border border-concrete bg-white p-3.5 text-xs text-navy">
-              <div className="mb-2 font-semibold">Sources du catalogue</div>
-              <div className="flex flex-wrap gap-x-4 gap-y-1.5">
-                {block.data.items.map((source) => (
-                  <Link key={`${source.supplier_id}-${source.product_id}`} to={source.url} target="_blank" className="text-orange hover:underline">
-                    [{source.number}] {source.title}
-                  </Link>
-                ))}
-              </div>
-            </div>
+            <p key={index} className="text-xs text-navy/65" role="status">
+              {label}{detail ? ` · ${detail}` : ""}
+            </p>
           );
         }
+        if (block.type === "sources") return null;
         if (block.type === "requirement_summary") {
           const d = block.data;
           return (

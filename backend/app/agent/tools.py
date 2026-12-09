@@ -9,6 +9,8 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.agent.catalogue_search import hybrid_product_ids
+from app.services.category_images import category_image_url
+from app.services.media import load_media_urls
 from app.models.catalogue import (
     Category,
     Product,
@@ -18,6 +20,14 @@ from app.models.catalogue import (
 )
 from app.models.identity import User
 from app.models.procurement import Quotation, RFQ
+
+
+def _source_images(db: Session, products: list[Product]) -> dict[str, str]:
+    media_urls = load_media_urls(db, (p.category.image_file_id for p in products if p.category))
+    return {
+        str(p.id): category_image_url(p.category, media_urls)
+        for p in products if p.category
+    }
 
 
 def _normalize_city(value: str | None) -> str | None:
@@ -150,9 +160,11 @@ def search_suppliers_tool(
         stmt = stmt.where(Supplier.verification_status == VerificationStatus.VERIFIED)
 
     query_tokens = [t.lower() for t in query_text.split() if len(t) >= 2]
+    search_diagnostics: dict[str, Any] = {}
     ranked_ids = hybrid_product_ids(
         db, query_text, city=city, category_slug=cat_slug,
         verified_only=verified_only, delivery_required=delivery_required,
+        diagnostics=search_diagnostics,
     ) if query_text else []
     matching_ids = set(ranked_ids)
     if ranked_ids:
@@ -160,6 +172,7 @@ def search_suppliers_tool(
     all_suppliers = db.scalars(stmt).all()
 
     scored: list[tuple[int, dict[str, Any], list[dict[str, Any]]]] = []
+    source_products: dict[str, Product] = {}
     for sup in all_suppliers:
         active_products = [p for p in sup.products if p.is_active]
         matching_products: list[Product] = []
@@ -236,12 +249,14 @@ def search_suppliers_tool(
                 "unit_price": float(p.unit_price) if p.price_confirmed and p.unit_price is not None else None,
                 "currency": p.currency,
                 "availability_status": p.availability_status.value,
+                "stock_quantity": float(p.stock_quantity) if p.stock_quantity is not None else None,
                 "specifications": p.specifications or {},
                 "supplier_name": sup.name,
                 "supplier_slug": sup.slug,
             }
             for p in matching_products[:3]
         ]
+        source_products.update((str(p.id), p) for p in matching_products[:3])
 
         supplier_card = {
             "supplier_id": str(sup.id),
@@ -259,8 +274,11 @@ def search_suppliers_tool(
 
     scored.sort(key=lambda item: (-item[0], item[1]["name"]))
     top_suppliers = [item[1] for item in scored[:6]]
+    source_images = _source_images(db, [source_products[p["id"]] for sup in top_suppliers for p in sup["matching_products"]])
 
     blocks: list[dict[str, Any]] = []
+    if query_text:
+        blocks.append({"type": "search_status", "data": search_diagnostics})
     if top_suppliers:
         blocks.append({"type": "supplier_cards", "data": {"suppliers": top_suppliers}})
         sources = []
@@ -271,6 +289,7 @@ def search_suppliers_tool(
                     "supplier_id": sup["supplier_id"],
                     "product_id": product["id"],
                     "title": f"{product['name']} — {sup['name']}",
+                    "image_url": source_images.get(product["id"]),
                     "url": f"/suppliers/{sup['slug']}?product={product['id']}#product-{product['id']}",
                 })
         if sources:
@@ -296,6 +315,7 @@ def search_suppliers_tool(
         "category_slug": cat_slug,
         "suppliers": top_suppliers,
         "sources": sources if top_suppliers else [],
+        "search_status": search_diagnostics,
     }
     return tool_summary, blocks
 
@@ -333,6 +353,7 @@ def get_supplier_details_tool(
             "unit_price": float(p.unit_price) if p.price_confirmed and p.unit_price is not None else None,
             "currency": p.currency,
             "availability_status": p.availability_status.value,
+            "stock_quantity": float(p.stock_quantity) if p.stock_quantity is not None else None,
             "specifications": p.specifications or {},
             "supplier_name": sup.name,
             "supplier_slug": sup.slug,
@@ -340,6 +361,7 @@ def get_supplier_details_tool(
         for p in sup.products
         if p.is_active
     ]
+    product_images = _source_images(db, [p for p in sup.products if p.is_active][:6])
     data = {
         "found": True,
         "supplier_id": str(sup.id),
@@ -366,6 +388,7 @@ def get_supplier_details_tool(
             "number": idx + 1, "supplier_id": str(sup.id),
             "product_id": product["id"],
             "title": f"{product['name']} — {sup.name}",
+            "image_url": product_images.get(product["id"]),
             "url": f"/suppliers/{sup.slug}?product={product['id']}#product-{product['id']}",
         }
         for idx, product in enumerate(products[:6])
@@ -414,6 +437,7 @@ def compare_suppliers_tool(
 
     rows = []
     sources = []
+    best_products: list[Product] = []
     for sup in suppliers:
         prods = [
             p for p in sup.products
@@ -421,6 +445,8 @@ def compare_suppliers_tool(
         ] or [p for p in sup.products if p.is_active]
 
         best_prod = next((p for p in prods if p.price_confirmed), prods[0] if prods else None)
+        if best_prod:
+            best_products.append(best_prod)
         sources.append({
             "number": len(sources) + 1, "supplier_id": str(sup.id),
             "product_id": str(best_prod.id) if best_prod else "",
@@ -454,6 +480,10 @@ def compare_suppliers_tool(
                 ),
             }
         )
+
+    source_images = _source_images(db, best_products)
+    for source in sources:
+        source["image_url"] = source_images.get(source["product_id"])
 
     return {"rows": rows, "sources": sources}, [
         {"type": "comparison_table", "data": {"rows": rows}},

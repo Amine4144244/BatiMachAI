@@ -1,4 +1,5 @@
 import json
+import uuid
 from types import SimpleNamespace
 
 from app.agent.tools import (
@@ -7,7 +8,7 @@ from app.agent.tools import (
     prepare_rfq_draft_tool,
     search_suppliers_tool,
 )
-from app.agent.orchestrator import _select_chat_model, run_agent_turn
+from app.agent.orchestrator import _renumber_sources, _select_chat_model, run_agent_turn
 from app.agent.catalogue_search import hybrid_product_ids, product_embedding_text, product_content_hash
 
 
@@ -43,7 +44,50 @@ def test_catalogue_embedding_includes_live_supplier_and_category_text():
     assert product_content_hash(product) != original
 
 
-def test_final_answer_streams_provider_chunks():
+def test_catalogue_reports_lexical_fallback_when_vectors_are_empty(monkeypatch):
+    product_id = "77f7dc1c-8656-4f37-9e30-cdfb8a208251"
+
+    class SessionWithoutIndexedVectors:
+        def execute(self, statement, params):
+            assert "catalogue_product_embeddings e" not in str(statement)
+            return SimpleNamespace(all=lambda: [SimpleNamespace(id=product_id)])
+
+        def scalar(self, statement, params=None):
+            sql = str(statement)
+            if "to_regclass('catalogue_product_embeddings')" in sql:
+                return "catalogue_product_embeddings"
+            if "count(*) FROM catalogue_product_embeddings" in sql:
+                return 0
+            if "to_regclass('catalogue_indexer_heartbeat')" in sql:
+                return None
+            raise AssertionError(sql)
+
+    monkeypatch.setattr("app.agent.catalogue_search.embed_texts", lambda *_: (_ for _ in ()).throw(AssertionError("embedding API called")))
+    diagnostics = {}
+    ids = hybrid_product_ids(SessionWithoutIndexedVectors(), "ciment", city=None,
+                             category_slug=None, verified_only=False,
+                             delivery_required=False, diagnostics=diagnostics)
+    assert ids == [product_id]
+    assert diagnostics == {"mode": "lexical", "indexed_products": 0, "worker": "unknown"}
+
+
+def test_source_numbers_remain_unique_across_tools():
+    first = {"type": "sources", "data": {"items": [{"number": 1, "product_id": "p1"}]}}
+    second = {"type": "sources", "data": {"items": [{"number": 1, "product_id": "p2"}]}}
+    result = {"sources": second["data"]["items"]}
+    assigned = _renumber_sources([second], result, [first])
+    assert assigned == {2}
+    assert first["data"]["items"][0]["number"] == 1
+    assert second["data"]["items"][0]["number"] == 2
+    assert result["sources"][0]["number"] == 2
+
+
+def test_final_answer_streams_provider_chunks(monkeypatch):
+    source = {"number": 1, "supplier_id": "s1", "product_id": "p1", "title": "Ciment Atlas", "url": "/suppliers/atlas"}
+    monkeypatch.setattr("app.agent.orchestrator.search_suppliers_tool", lambda _db, _args: (
+        {"count": 1, "suppliers": [{"name": "Atlas"}], "sources": [source]},
+        [{"type": "sources", "data": {"items": [source]}}],
+    ))
     class Completions:
         calls = []
 
@@ -126,7 +170,10 @@ def test_fast_model_only_handles_clear_french_requests(monkeypatch):
         assert _select_chat_model([{"role": "user", "content": message}]) == expected
 
 
-def test_fast_model_without_catalogue_tools_retries_primary():
+def test_fast_model_without_catalogue_tools_retries_primary(monkeypatch):
+    monkeypatch.setattr("app.agent.orchestrator.search_suppliers_tool", lambda _db, _args: (
+        {"count": 0, "suppliers": [], "sources": []}, [],
+    ))
     class Completions:
         models = []
 
@@ -147,14 +194,16 @@ def test_fast_model_without_catalogue_tools_retries_primary():
         except StopIteration as stop:
             answer, _, _ = stop.value
             break
-    assert answer == "Veuillez préciser le produit."
+    assert "Aucun fournisseur ou produit correspondant" in answer
     assert completions.models == ["nvidia/nemotron-3.5-bolt-e4b", "mistralai/mistral-large-4-1t-a52b"]
 
 
 def test_catalogue_search_answers_after_one_tool_batch(monkeypatch):
+    source = {"number": 1, "supplier_id": "s1", "product_id": "p1", "title": "Ciment", "url": "/suppliers/exemple"}
     monkeypatch.setattr("app.agent.orchestrator.search_suppliers_tool", lambda _db, _args: (
-        {"count": 1, "suppliers": [{"name": "Exemple"}]},
-        [{"type": "supplier_cards", "data": {"suppliers": []}}],
+        {"count": 1, "suppliers": [{"name": "Exemple"}], "sources": [source]},
+        [{"type": "supplier_cards", "data": {"suppliers": []}},
+         {"type": "sources", "data": {"items": [source]}}],
     ))
 
     class Completions:
@@ -188,6 +237,39 @@ def test_catalogue_search_answers_after_one_tool_batch(monkeypatch):
     assert [call.get("stream", False) for call in completions.calls] == [False, True]
 
 
+def test_invalid_streamed_citation_is_replaced_before_saving(monkeypatch):
+    source = {"number": 1, "supplier_id": "s1", "product_id": "p1", "title": "Ciment", "url": "/suppliers/exemple"}
+    monkeypatch.setattr("app.agent.orchestrator.search_suppliers_tool", lambda _db, _args: (
+        {"count": 1, "suppliers": [{"name": "Exemple"}], "sources": [source]},
+        [{"type": "sources", "data": {"items": [source]}}],
+    ))
+
+    def create(**kwargs):
+        if not kwargs.get("stream"):
+            call = SimpleNamespace(id="call_1", function=SimpleNamespace(
+                name="search_suppliers", arguments=json.dumps({"query": "ciment"}),
+            ))
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="", tool_calls=[call]))])
+        return iter([SimpleNamespace(choices=[SimpleNamespace(delta=SimpleNamespace(
+            content="Prix confirmé à 1 MAD [9].",
+        ))])])
+
+    client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+    gen = run_agent_turn(None, SimpleNamespace(context_jsonb={}),
+                         [{"role": "user", "content": "Je cherche du ciment"}], None, llm_client=client)
+    events = []
+    while True:
+        try:
+            events.append(next(gen))
+        except StopIteration as stop:
+            answer, _, _ = stop.value
+            break
+    replacements = [event["data"]["text"] for event in events if event["event"] == "replace"]
+    assert replacements == [answer]
+    assert "1 MAD" not in answer
+    assert "[1]" in answer
+
+
 def test_deterministic_tools_extract_search_compare_and_draft(db_session):
     ctx, req_block = extract_requirements_tool(
         db_session,
@@ -219,7 +301,9 @@ def test_deterministic_tools_extract_search_compare_and_draft(db_session):
         },
     )
     assert search_res["count"] >= 1
-    assert search_blocks[0]["type"] == "supplier_cards"
+    assert any(block["type"] == "supplier_cards" for block in search_blocks)
+    assert search_blocks[0]["type"] == "search_status"
+    assert "stock_quantity" in search_res["suppliers"][0]["matching_products"][0]
     sup_ids = [s["supplier_id"] for s in search_res["suppliers"]]
 
     # Empty search never invents suppliers
@@ -228,7 +312,7 @@ def test_deterministic_tools_extract_search_compare_and_draft(db_session):
         {"query": "Ciment", "city": "Dakhla", "delivery_required": True},
     )
     assert empty_res["count"] == 0
-    assert empty_blocks[0]["type"] == "empty_state"
+    assert any(block["type"] == "empty_state" for block in empty_blocks)
 
     cmp_res, cmp_blocks = compare_suppliers_tool(
         db_session,
@@ -348,6 +432,23 @@ def test_conversation_crud_isolation_and_streaming_chat(client, monkeypatch):
     assert calls["n"] == 2
     current = client.get(f"/api/conversations/{conv_id}", headers=buyer_headers)
     assert [m["role"] for m in current.json()["messages"]] == ["user", "assistant"]
+
+    # A repeated normal POST with the same request ID reuses its saved answer.
+    request_id = str(uuid.uuid4())
+    keyed_payload = {"content": "Bonjour", "request_id": request_id}
+    first = client.post(f"/api/conversations/{conv_id}/messages",
+                        json=keyed_payload, headers=buyer_headers)
+    assert first.status_code == 200
+    completed_calls = calls["n"]
+    repeated = client.post(f"/api/conversations/{conv_id}/messages",
+                           json=keyed_payload, headers=buyer_headers)
+    assert repeated.status_code == 200
+    assert '"already_answered": true' in repeated.text
+    assert calls["n"] == completed_calls
+    current = client.get(f"/api/conversations/{conv_id}", headers=buyer_headers)
+    assert [m["role"] for m in current.json()["messages"]] == [
+        "user", "assistant", "user", "assistant",
+    ]
 
     # Rename & delete conversation
     ren = client.patch(

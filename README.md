@@ -38,6 +38,8 @@ For semantic catalogue search, run the embedding worker in another terminal from
 It backfills product vectors and refreshes changed products. Chat falls back to keyword search while vectors are unavailable. The worker uses `EMBEDDING_MODEL` and `LLM_API_KEY`; the default NVIDIA model returns 1024-dimensional vectors for French and Arabic catalogue queries.
 Apply the latest Alembic migration before starting the API and worker. When changing embedding models, clear `catalogue_product_embeddings` and let the worker rebuild it; the configured model must return 1024 dimensions.
 
+Chat search results show whether lexical or hybrid retrieval ran. The embedding worker records a heartbeat in `catalogue_indexer_heartbeat`; apply the latest migration before restarting it. If the worker or semantic lookup is unavailable, catalogue search continues with lexical results.
+
 ### 4. Frontend (React + Vite)
 ```bash
 cd frontend

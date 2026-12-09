@@ -93,8 +93,11 @@ def index_catalogue_batch(db: Session, limit: int = 32) -> int:
 def hybrid_product_ids(
     db: Session, query: str, *, city: str | None, category_slug: str | None,
     verified_only: bool, delivery_required: bool | None,
+    diagnostics: dict[str, Any] | None = None,
 ) -> list[str]:
     """Fuse lexical and semantic rankings after hard catalogue filters."""
+    if diagnostics is not None:
+        diagnostics.update(mode="lexical", indexed_products=0, worker="unknown")
     if not query.strip():
         return []
     params: dict[str, Any] = {
@@ -135,8 +138,20 @@ def hybrid_product_ids(
     embedding_table = db.scalar(text("SELECT to_regclass('catalogue_product_embeddings')"))
     if embedding_table is None:
         return sorted(ranks, key=lambda key: -ranks[key])
-    has_vectors = db.scalar(text("SELECT EXISTS (SELECT 1 FROM catalogue_product_embeddings WHERE model = :model)"), {"model": params["model"]})
-    if not has_vectors:
+    indexed_count = db.scalar(text("SELECT count(*) FROM catalogue_product_embeddings WHERE model = :model"), {"model": params["model"]}) or 0
+    if diagnostics is not None:
+        diagnostics["indexed_products"] = indexed_count
+        if db.scalar(text("SELECT to_regclass('catalogue_indexer_heartbeat')")) is not None:
+            heartbeat = db.execute(text("""
+                SELECT checked_at > now() - interval '90 seconds' AS recent, last_error
+                FROM catalogue_indexer_heartbeat WHERE id = 1
+            """)).first()
+            diagnostics["worker"] = (
+                "running" if heartbeat and heartbeat.recent and not heartbeat.last_error
+                else "error" if heartbeat and heartbeat.recent and heartbeat.last_error
+                else "stopped"
+            )
+    if not indexed_count:
         return sorted(ranks, key=lambda key: -ranks[key])
     try:
         vector = embed_texts([query[:2000]], "query")[0]
@@ -150,6 +165,8 @@ def hybrid_product_ids(
         for rank, row in enumerate(semantic, 1):
             key = str(row.id)
             ranks[key] = ranks.get(key, 0) + 1 / (60 + rank)
+        if diagnostics is not None:
+            diagnostics["mode"] = "hybrid"
     except Exception:
         log.exception("Semantic catalogue retrieval unavailable; using lexical results")
     return sorted(ranks, key=lambda key: -ranks[key])

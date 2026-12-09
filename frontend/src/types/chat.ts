@@ -16,6 +16,15 @@ export interface ProcurementContext {
   materials?: MaterialRequirement[];
 }
 
+export interface CatalogueSource {
+  number: number;
+  supplier_id: string;
+  product_id: string;
+  title: string;
+  image_url?: string | null;
+  url: string;
+}
+
 export interface ConversationSummary {
   id: string;
   title: string;
@@ -84,6 +93,10 @@ export interface RFQDraftData {
 
 export type StructuredBlock =
   | {
+      type: "search_status";
+      data: { mode: "hybrid" | "lexical"; indexed_products: number; worker: "running" | "stopped" | "error" | "unknown" };
+    }
+  | {
       type: "requirement_summary";
       data: ProcurementContext & { missing_fields?: string[] };
     }
@@ -113,13 +126,7 @@ export type StructuredBlock =
     }
   | {
       type: "sources";
-      data: { items: {
-        number: number;
-        supplier_id: string;
-        product_id: string;
-        title: string;
-        url: string;
-      }[] };
+      data: { items: CatalogueSource[] };
     };
 
 export interface ChatMessage {

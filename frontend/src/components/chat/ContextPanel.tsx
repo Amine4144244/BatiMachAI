@@ -51,7 +51,7 @@ export function ContextPanel({ context, onSave, onClose }: ContextPanelProps) {
       <div className="flex items-center justify-between border-b border-concrete px-4 h-14 shrink-0">
         <div className="flex items-center gap-2 font-heading text-sm font-bold text-navy">
           <MapPin className="h-4 w-4 text-orange" />
-          Contexte chantier
+          Modifier les besoins
         </div>
         {onClose && (
           <button

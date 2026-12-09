@@ -33,6 +33,7 @@ class ConversationUpdateRequest(BaseModel):
 
 class ChatMessageInput(BaseModel):
     content: str | None = Field(default=None, max_length=3000)
+    request_id: uuid.UUID | None = None
     trigger_pending: bool = False
     selected_supplier_ids: list[str] = Field(default_factory=list)
 

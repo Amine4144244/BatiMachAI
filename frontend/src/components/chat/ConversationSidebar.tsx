@@ -66,7 +66,7 @@ export function ConversationSidebar({
   const grouped = groupConversations(conversations);
 
   return (
-    <div className="flex h-full flex-col bg-white border-r border-concrete w-[270px]">
+    <div className="bm-sidebar flex h-full flex-col w-[282px]">
       <div className="flex items-center justify-between border-b border-concrete px-4 h-14 shrink-0">
         <Link to="/" className="flex items-center gap-2">
           <div className="flex h-8 w-8 items-center justify-center rounded-[9px] bg-navy text-white">
@@ -84,7 +84,7 @@ export function ConversationSidebar({
       </div>
 
       <div className="p-3">
-        <Button variant="primary" size="sm" className="w-full justify-start" onClick={onCreateNew}>
+        <Button variant="primary" size="sm" className="bm-new-search w-full justify-start" onClick={onCreateNew}>
           <Plus className="h-4 w-4" />
           Nouvelle recherche
         </Button>
