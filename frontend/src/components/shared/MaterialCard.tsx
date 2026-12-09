@@ -28,7 +28,6 @@ export function MaterialCard({ item }: { item: MaterialItemPublic }) {
               loading="lazy"
               className="h-full w-full object-contain transition-transform duration-300 group-hover:scale-105"
             />
-            <span className="absolute bottom-2 left-3 rounded-full bg-white/90 px-2 py-1 text-[10px] text-[#64748B]">Visuel de catégorie</span>
             <div className="absolute right-3 top-3">
               <Badge variant={avail.variant}>{avail.label}</Badge>
             </div>
@@ -58,6 +57,11 @@ export function MaterialCard({ item }: { item: MaterialItemPublic }) {
             <h3 className="mt-1 text-[17px] font-medium leading-snug tracking-[-0.02em] text-[#0C0600] transition-colors group-hover:text-[#EB7215]">
               {item.name}
             </h3>
+            {item.image_url && (
+              <p className="mt-1 text-[11px] text-[#64748B]">
+                {item.category_name} · Visuel illustratif
+              </p>
+            )}
           </div>
 
           <div className="flex flex-wrap gap-1.5 pt-1">
