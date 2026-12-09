@@ -15,8 +15,8 @@ import {
   ShieldCheck,
   Truck,
 } from "lucide-react";
-import { useState, type FormEvent } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { useEffect, useState, type FormEvent } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { PublicLayout } from "@/components/layout/PublicLayout";
 import { SupplierProfileMiniMap } from "@/components/shared/SupplierProfileMiniMap";
 import { Badge } from "@/components/ui/Badge";
@@ -42,6 +42,8 @@ interface AskResponse {
 export function SupplierProfilePage() {
   const { slug } = useParams<{ slug: string }>();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const citedProductId = searchParams.get("product");
   const { user } = useAuth();
   const [showAllProducts, setShowAllProducts] = useState(false);
   const [question, setQuestion] = useState("");
@@ -53,6 +55,12 @@ export function SupplierProfilePage() {
     queryFn: () => apiFetch<SupplierDetailPublic>(`/api/public/suppliers/${slug}`),
     enabled: Boolean(slug),
   });
+
+  useEffect(() => {
+    if (!supplier || !citedProductId || !supplier.products.some((product) => product.id === citedProductId)) return;
+    setShowAllProducts(true);
+    requestAnimationFrame(() => document.getElementById(`product-${citedProductId}`)?.scrollIntoView({ block: "center" }));
+  }, [supplier, citedProductId, showAllProducts]);
 
   const askMutation = useMutation({
     mutationFn: (q: string) =>
@@ -184,7 +192,7 @@ export function SupplierProfilePage() {
                 </button>}
               </div>
               {supplier.products.length > 0 ? <div id="supplier-product-list" className="sp-products">
-                {visibleProducts.map((product) => <article className="sp-product" key={product.id}>
+                {visibleProducts.map((product) => <article id={`product-${product.id}`} className="sp-product" key={product.id}>
                   <div className="sp-product-image">
                     {product.image_url ? <img src={product.image_url} alt={`Illustration de la catégorie ${product.category_name}`} loading="lazy" /> : <Package size={44} strokeWidth={1.2} aria-hidden="true" />}
                   </div>

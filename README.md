@@ -6,6 +6,7 @@ AI-powered construction procurement platform for Morocco.
 
 ### 1. Environment
 Copy `.env.example` to `.env`, set `JWT_SECRET`, and configure your NVIDIA Build `LLM_API_KEY`.
+For clear French chat requests, `LLM_FAST_MODEL` uses a compact NVIDIA model for tool selection and the final answer. Arabic and Darija requests continue through `LLM_MODEL`. Set `LLM_FAST_MODEL=` to use the primary model for every request.
 
 ### 2. PostgreSQL (with pgvector)
 ```bash
@@ -29,6 +30,13 @@ For building model generation, run the worker in a second terminal from `backend
 .venv\Scripts\python.exe -m app.workers.building_models
 ```
 The API saves generation requests as queued jobs. The worker creates a private GLB; an admin then reviews it at `/admin/building-models` before it appears on the buyer map. Uploading photos alone does not start generation.
+
+For semantic catalogue search, run the embedding worker in another terminal from `backend/`:
+```powershell
+.venv\Scripts\python.exe -m app.workers.catalogue_embeddings
+```
+It backfills product vectors and refreshes changed products. Chat falls back to keyword search while vectors are unavailable. The worker uses `EMBEDDING_MODEL` and `LLM_API_KEY`; the default NVIDIA model returns 1024-dimensional vectors for French and Arabic catalogue queries.
+Apply the latest Alembic migration before starting the API and worker. When changing embedding models, clear `catalogue_product_embeddings` and let the worker rebuild it; the configured model must return 1024 dimensions.
 
 ### 4. Frontend (React + Vite)
 ```bash

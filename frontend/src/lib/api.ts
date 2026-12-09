@@ -32,6 +32,71 @@ export function setStoredAccessToken(token: string | null): void {
   }
 }
 
+let refreshPromise: Promise<string | null> | null = null;
+
+function tokenExpiresSoon(token: string): boolean {
+  try {
+    const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+    return typeof payload.exp !== "number" || payload.exp * 1000 <= Date.now() + 30_000;
+  } catch {
+    return true;
+  }
+}
+
+async function refreshAccessToken(): Promise<string | null> {
+  if (refreshPromise) return refreshPromise;
+  const task = (async () => {
+    try {
+      const res = await fetch("/api/auth/refresh", {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+      if (!res.ok) {
+        setStoredAccessToken(null);
+        return null;
+      }
+      const refreshed: AuthResponse = await res.json();
+      setStoredAccessToken(refreshed.access_token);
+      return refreshed.access_token;
+    } catch {
+      return null;
+    }
+  })();
+  refreshPromise = task;
+  try {
+    return await task;
+  } finally {
+    if (refreshPromise === task) refreshPromise = null;
+  }
+}
+
+export async function fetchWithAuthRetry(
+  path: string,
+  options: RequestInit = {},
+  skipAuthRetry = false,
+): Promise<Response> {
+  const isAuthEntry = /^\/api\/auth\/(login|register|neon|refresh)(?:\/|$)/.test(path);
+  let token = getStoredAccessToken();
+  if (token && !isAuthEntry && tokenExpiresSoon(token)) {
+    token = await refreshAccessToken();
+  }
+
+  const send = (accessToken: string | null) => {
+    const headers = new Headers(options.headers);
+    if (accessToken && !isAuthEntry) headers.set("Authorization", `Bearer ${accessToken}`);
+    return fetch(path, { ...options, headers, credentials: "include" });
+  };
+  let res = await send(token);
+  if (res.status === 401 && !skipAuthRetry && !isAuthEntry) {
+    const latest = getStoredAccessToken();
+    const refreshed = latest && latest !== token ? latest : await refreshAccessToken();
+    if (refreshed) res = await send(refreshed);
+  }
+  return res;
+}
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) {
@@ -56,36 +121,15 @@ export async function apiFetch<T>(
   options: RequestInit & { skipAuthRetry?: boolean; responseType?: "blob" } = {},
 ): Promise<T> {
   const { skipAuthRetry, headers, responseType, ...rest } = options;
-  const token = getStoredAccessToken();
   const reqHeaders = new Headers(headers);
 
   if (!(rest.body instanceof FormData) && !reqHeaders.has("Content-Type")) {
     reqHeaders.set("Content-Type", "application/json");
   }
-  if (token && !reqHeaders.has("Authorization")) {
-    reqHeaders.set("Authorization", `Bearer ${token}`);
-  }
-
-  const res = await fetch(path, {
+  const res = await fetchWithAuthRetry(path, {
     ...rest,
     headers: reqHeaders,
-    credentials: "include",
-  });
-
-  if (res.status === 401 && !skipAuthRetry && !path.startsWith("/api/auth/")) {
-    const refreshRes = await fetch("/api/auth/refresh", {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({}),
-    });
-    if (refreshRes.ok) {
-      const refreshed: AuthResponse = await refreshRes.json();
-      setStoredAccessToken(refreshed.access_token);
-      return apiFetch<T>(path, { ...options, skipAuthRetry: true });
-    }
-    setStoredAccessToken(null);
-  }
+  }, skipAuthRetry);
 
   if (!res.ok) {
     throw new ApiError(res.status, await parseErrorMessage(res));

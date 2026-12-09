@@ -3,6 +3,7 @@ from pathlib import Path
 
 os.environ["ENVIRONMENT"] = "test"
 os.environ["EMAIL_BACKEND"] = "console"
+os.environ["LLM_API_KEY"] = ""
 os.environ["DATABASE_URL"] = os.environ.get(
     "TEST_DATABASE_URL",
     "postgresql+psycopg://batimatch:batimatch@localhost:5432/batimatch",

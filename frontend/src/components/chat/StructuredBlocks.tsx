@@ -46,6 +46,20 @@ export function StructuredBlocksList({
   return (
     <div className="mt-3 space-y-3">
       {blocks.map((block, index) => {
+        if (block.type === "sources") {
+          return (
+            <div key={index} className="rounded-[12px] border border-concrete bg-white p-3.5 text-xs text-navy">
+              <div className="mb-2 font-semibold">Sources du catalogue</div>
+              <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+                {block.data.items.map((source) => (
+                  <Link key={`${source.supplier_id}-${source.product_id}`} to={source.url} target="_blank" className="text-orange hover:underline">
+                    [{source.number}] {source.title}
+                  </Link>
+                ))}
+              </div>
+            </div>
+          );
+        }
         if (block.type === "requirement_summary") {
           const d = block.data;
           return (

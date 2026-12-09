@@ -110,6 +110,16 @@ export type StructuredBlock =
   | {
       type: "empty_state";
       data: { message: string; suggestions: string[] };
+    }
+  | {
+      type: "sources";
+      data: { items: {
+        number: number;
+        supplier_id: string;
+        product_id: string;
+        title: string;
+        url: string;
+      }[] };
     };
 
 export interface ChatMessage {

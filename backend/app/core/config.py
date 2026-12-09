@@ -55,6 +55,8 @@ class Settings(BaseSettings):
     llm_base_url: str = "https://integrate.api.nvidia.com/v1"
     llm_api_key: str = ""
     llm_model: str = "mistralai/mistral-large-4-1t-a52b"
+    llm_fast_model: str = "nvidia/nemotron-3.5-bolt-e4b"
+    embedding_model: str = "nvidia/nemotron-3.5-embed-1b"
 
     @model_validator(mode="after")
     def validate_production_settings(self) -> "Settings":

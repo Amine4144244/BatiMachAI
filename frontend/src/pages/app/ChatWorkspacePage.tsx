@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { apiFetch, getStoredAccessToken } from "@/lib/api";
+import { apiFetch, fetchWithAuthRetry } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import type {
   ChatMessage,
@@ -79,6 +79,7 @@ export function ChatWorkspacePage() {
   const [rfqSubmitting, setRfqSubmitting] = useState(false);
   const [createdRfq, setCreatedRfq] = useState<{ id: string; reference: string } | null>(null);
   const autoTriggeredRef = useRef<string | null>(null);
+  const activeStreamRef = useRef(false);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
   const { data: conversations = [] } = useQuery({
@@ -119,21 +120,17 @@ export function ChatWorkspacePage() {
 
   const streamAgentTurn = useCallback(
     async (opts: { content?: string; triggerPending?: boolean; supplierIds?: string[] }) => {
-      if (!conversationId) return;
+      if (!conversationId || activeStreamRef.current) return;
+      activeStreamRef.current = true;
       setStreamError(null);
       setStreamingStatus("Connexion à l'assistant BatiMatch...");
       setStreamingText("");
       setStreamingBlocks([]);
 
-      const headers: Record<string, string> = { "Content-Type": "application/json" };
-      const token = getStoredAccessToken();
-      if (token) headers.Authorization = `Bearer ${token}`;
-
       try {
-        const res = await fetch(`/api/conversations/${conversationId}/messages`, {
+        const res = await fetchWithAuthRetry(`/api/conversations/${conversationId}/messages`, {
           method: "POST",
-          credentials: "include",
-          headers,
+          headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             content: opts.content ?? null,
             trigger_pending: Boolean(opts.triggerPending),
@@ -183,6 +180,10 @@ export function ChatWorkspacePage() {
               setStreamingText((prev) => prev + (payload.text ?? ""));
             } else if (currentEvent === "error") {
               setStreamError(payload.detail ?? "Erreur de l'agent IA.");
+            } else if (currentEvent === "done") {
+              setStreamingStatus(null);
+              setStreamingText("");
+              setStreamingBlocks([]);
             }
           }
         }
@@ -191,6 +192,7 @@ export function ChatWorkspacePage() {
           err instanceof Error ? err.message : "Impossible de joindre l'assistant IA.",
         );
       } finally {
+        activeStreamRef.current = false;
         setStreamingStatus(null);
         setStreamingText("");
         setStreamingBlocks([]);
@@ -217,7 +219,7 @@ export function ChatWorkspacePage() {
 
   const handleSendText = async (text: string, supplierIds?: string[]) => {
     const trimmed = text.trim();
-    if (!trimmed || !conversationId || streamingStatus) return;
+    if (!trimmed || !conversationId || streamingStatus || activeStreamRef.current) return;
 
     // Optimistic local user message display
     queryClient.setQueryData<ConversationDetail>(["conversation", conversationId], (old) => {

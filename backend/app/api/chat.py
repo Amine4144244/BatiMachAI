@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import json
+import logging
 import uuid
 from collections.abc import Generator
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import StreamingResponse
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session, selectinload
 
 from app.agent.orchestrator import run_agent_turn
@@ -29,6 +30,7 @@ from app.schemas.chat import (
 )
 
 router = APIRouter(prefix="/api/conversations", tags=["conversations"])
+log = logging.getLogger(__name__)
 
 
 def _get_authorized_conversation(
@@ -203,6 +205,28 @@ def send_chat_message(
             detail="Le message ne peut pas être vide.",
         )
 
+    if payload.trigger_pending and not user_text:
+        # A hero-search message can be picked up by more than one mounted chat
+        # view. Claim it for this transaction so only one worker generates its
+        # assistant response, including across API processes.
+        lock_key = int.from_bytes(conv.id.bytes[:8], "big", signed=True)
+        claimed = db.scalar(text("SELECT pg_try_advisory_xact_lock(:key)"), {"key": lock_key})
+        if not claimed:
+            db.rollback()
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                                detail="Une réponse est déjà en cours pour cette conversation.")
+        latest_role = db.scalar(
+            select(Message.role).where(Message.conversation_id == conv.id)
+            .order_by(Message.created_at.desc(), Message.id.desc()).limit(1)
+        )
+        if latest_role != "user":
+            db.rollback()
+            return StreamingResponse(
+                iter([_format_sse("done", {"already_answered": True})]),
+                media_type="text/event-stream",
+                headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+            )
+
     history = [
         {"role": m.role, "content": m.content}
         for m in conv.messages
@@ -243,9 +267,10 @@ def send_chat_message(
                         },
                     )
                     break
-        except Exception as exc:
+        except Exception:
             db.rollback()
-            yield _format_sse("error", {"detail": str(exc)})
+            log.exception("Chat turn failed")
+            yield _format_sse("error", {"detail": "Impossible de traiter la demande pour le moment."})
 
     return StreamingResponse(
         event_stream(),

@@ -8,6 +8,7 @@ from typing import Any
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
+from app.agent.catalogue_search import hybrid_product_ids
 from app.models.catalogue import (
     Category,
     Product,
@@ -148,8 +149,15 @@ def search_suppliers_tool(
     if verified_only:
         stmt = stmt.where(Supplier.verification_status == VerificationStatus.VERIFIED)
 
-    all_suppliers = db.scalars(stmt).all()
     query_tokens = [t.lower() for t in query_text.split() if len(t) >= 2]
+    ranked_ids = hybrid_product_ids(
+        db, query_text, city=city, category_slug=cat_slug,
+        verified_only=verified_only, delivery_required=delivery_required,
+    ) if query_text else []
+    matching_ids = set(ranked_ids)
+    if ranked_ids:
+        stmt = stmt.where(Supplier.products.any(Product.id.in_([uuid.UUID(value) for value in ranked_ids])))
+    all_suppliers = db.scalars(stmt).all()
 
     scored: list[tuple[int, dict[str, Any], list[dict[str, Any]]]] = []
     for sup in all_suppliers:
@@ -163,12 +171,18 @@ def search_suppliers_tool(
                     prod.name.lower(),
                     (prod.description or "").lower(),
                     prod.category.name_fr.lower() if prod.category else "",
+                    (sup.description or "").lower(),
+                    sup.supplier_type.lower(),
                     " ".join(str(v).lower() for v in (prod.specifications or {}).values()),
                 ]
             )
             token_hits = sum(1 for tok in query_tokens if tok in haystack)
-            if cat_match or token_hits > 0 or (not cat_slug and not query_tokens):
+            if (str(prod.id) in matching_ids if ranked_ids else
+                    (cat_match or token_hits > 0 or (not cat_slug and not query_tokens))):
                 matching_products.append(prod)
+
+        if ranked_ids:
+            matching_products.sort(key=lambda p: ranked_ids.index(str(p.id)))
 
         if (cat_slug or query_tokens) and not matching_products:
             continue
@@ -203,6 +217,8 @@ def search_suppliers_tool(
 
         if matching_products:
             score += min(30, len(matching_products) * 10)
+            if ranked_ids:
+                score += max(0, 40 - ranked_ids.index(str(matching_products[0].id)))
             if any(p.price_confirmed for p in matching_products):
                 score += 10
                 reasons.append("Tarif catalogue confirmé disponible")
@@ -247,6 +263,18 @@ def search_suppliers_tool(
     blocks: list[dict[str, Any]] = []
     if top_suppliers:
         blocks.append({"type": "supplier_cards", "data": {"suppliers": top_suppliers}})
+        sources = []
+        for sup in top_suppliers:
+            for product in sup["matching_products"]:
+                sources.append({
+                    "number": len(sources) + 1,
+                    "supplier_id": sup["supplier_id"],
+                    "product_id": product["id"],
+                    "title": f"{product['name']} — {sup['name']}",
+                    "url": f"/suppliers/{sup['slug']}?product={product['id']}#product-{product['id']}",
+                })
+        if sources:
+            blocks.append({"type": "sources", "data": {"items": sources}})
     else:
         blocks.append(
             {
@@ -267,6 +295,7 @@ def search_suppliers_tool(
         "city": city,
         "category_slug": cat_slug,
         "suppliers": top_suppliers,
+        "sources": sources if top_suppliers else [],
     }
     return tool_summary, blocks
 
@@ -332,6 +361,17 @@ def get_supplier_details_tool(
         "products": products[:6],
     }
     blocks = [{"type": "product_cards", "data": {"products": products[:6]}}] if products else []
+    blocks.append({"type": "sources", "data": {"items": [
+        {
+            "number": idx + 1, "supplier_id": str(sup.id),
+            "product_id": product["id"],
+            "title": f"{product['name']} — {sup.name}",
+            "url": f"/suppliers/{sup.slug}?product={product['id']}#product-{product['id']}",
+        }
+        for idx, product in enumerate(products[:6])
+    ] or [{"number": 1, "supplier_id": str(sup.id), "product_id": "",
+            "title": f"Fiche fournisseur — {sup.name}", "url": f"/suppliers/{sup.slug}"}]}})
+    data["sources"] = blocks[-1]["data"]["items"]
     return data, blocks
 
 
@@ -373,6 +413,7 @@ def compare_suppliers_tool(
         return {"rows": [], "message": "Aucun fournisseur à comparer."}, []
 
     rows = []
+    sources = []
     for sup in suppliers:
         prods = [
             p for p in sup.products
@@ -380,6 +421,13 @@ def compare_suppliers_tool(
         ] or [p for p in sup.products if p.is_active]
 
         best_prod = next((p for p in prods if p.price_confirmed), prods[0] if prods else None)
+        sources.append({
+            "number": len(sources) + 1, "supplier_id": str(sup.id),
+            "product_id": str(best_prod.id) if best_prod else "",
+            "title": f"{best_prod.name} — {sup.name}" if best_prod else f"Fiche fournisseur — {sup.name}",
+            "url": (f"/suppliers/{sup.slug}?product={best_prod.id}#product-{best_prod.id}"
+                    if best_prod else f"/suppliers/{sup.slug}"),
+        })
         zones = [z for z in sup.delivery_zones if z.delivery_available]
         city_zone = next((z for z in zones if city and z.city.lower() == city.lower()), None)
 
@@ -407,7 +455,10 @@ def compare_suppliers_tool(
             }
         )
 
-    return {"rows": rows}, [{"type": "comparison_table", "data": {"rows": rows}}]
+    return {"rows": rows, "sources": sources}, [
+        {"type": "comparison_table", "data": {"rows": rows}},
+        {"type": "sources", "data": {"items": sources}},
+    ]
 
 
 def prepare_rfq_draft_tool(
