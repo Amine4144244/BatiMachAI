@@ -1,4 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Orb, type OrbState } from "@yogesharc/thinking-orbs";
+import { AiBotAvatar } from "@aicss/react/ai-bot-avatar";
 import {
   Lock,
   Menu,
@@ -7,15 +9,13 @@ import {
   PanelRightClose,
   PanelRightOpen,
   Send,
-  Sparkles,
   User,
   ArrowUpRight,
-  Boxes,
   BookOpenText,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { apiFetch, fetchWithAuthRetry } from "@/lib/api";
+import { apiFetch, fetchWithAuthRetry, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import type {
   ChatMessage,
@@ -35,6 +35,7 @@ import { AuthModal } from "@/components/auth/AuthModal";
 import { EmailVerificationBanner } from "@/components/auth/EmailVerificationBanner";
 import { EmailVerificationOtpForm } from "@/components/auth/EmailVerificationOtpForm";
 import { Button } from "@/components/ui/Button";
+import { Textarea } from "@/components/ui/Input";
 import { ErrorState, Skeleton } from "@/components/ui/StateBlocks";
 import "./ChatWorkspacePage.css";
 
@@ -68,6 +69,13 @@ function getSources(blocks: StructuredBlock[]): CatalogueSource[] {
   return blocks.flatMap((block) => block.type === "sources" ? block.data.items : []);
 }
 
+function orbStateForStatus(status: string | null): OrbState {
+  if (!status) return "working";
+  if (/recherche|consultation/i.test(status)) return "searching";
+  if (/analyse|extraction|comparaison/i.test(status)) return "reasoning";
+  return "working";
+}
+
 export function ChatWorkspacePage() {
   const { conversationId } = useParams<{ conversationId: string }>();
   const navigate = useNavigate();
@@ -93,36 +101,76 @@ export function ChatWorkspacePage() {
   const autoTriggeredRef = useRef<string | null>(null);
   const activeStreamRef = useRef(false);
   const creatingConversationRef = useRef(false);
-  const [createAttempt, setCreateAttempt] = useState(0);
+  const lastCreatedConversationRef = useRef<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const composerTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const [isCreating, setIsCreating] = useState(false);
 
-  const { data: conversations = [] } = useQuery({
+  const { data: conversations = [], isLoading: conversationsLoading } = useQuery({
     queryKey: ["conversations"],
     queryFn: () => apiFetch<ConversationSummary[]>("/api/conversations"),
     enabled: Boolean(user && user.email_verified),
   });
 
-  // Redirect /app/chat without ID to a new or latest conversation (verified & authenticated only)
+  // Redirect /app/chat without ID to a new or latest conversation (verified & authenticated only).
+  // Never auto-create when conversations already exist — navigate to the latest instead.
+  // This prevents double session creation: effect auto-creates one, then user clicks "Nouvelle recherche"
+  // and handleCreateNew creates a second one.
   useEffect(() => {
     if (conversationId) {
+      // We've arrived at a conversation we just created — clear the dedup marker.
+      if (lastCreatedConversationRef.current === conversationId) {
+        lastCreatedConversationRef.current = null;
+      }
       creatingConversationRef.current = false;
-    } else if (user && user.email_verified && !creatingConversationRef.current) {
-      creatingConversationRef.current = true;
-      void (async () => {
-        try {
-          const created = await apiFetch<ConversationDetail>("/api/conversations", {
-            method: "POST",
-            body: JSON.stringify({}),
-          });
-          await queryClient.invalidateQueries({ queryKey: ["conversations"] });
-          navigate(`/app/chat/${created.id}`, { replace: true });
-        } catch (err) {
-          creatingConversationRef.current = false;
-          setStreamError(err instanceof Error ? err.message : "Impossible de créer la conversation.");
-        }
-      })();
+      setIsCreating(false);
+      return;
     }
-  }, [user, conversationId, navigate, queryClient, createAttempt]);
+    if (!(user && user.email_verified)) return;
+    if (creatingConversationRef.current) return;
+    if (conversationsLoading) return;
+
+    // If handleCreateNew just created a conversation we haven't navigated to yet, go there instead.
+    if (lastCreatedConversationRef.current) {
+      navigate(`/app/chat/${lastCreatedConversationRef.current}`, { replace: true });
+      return;
+    }
+
+    if (conversations.length > 0) {
+      // Existing conversations: open the most recent one instead of creating a duplicate.
+      navigate(`/app/chat/${conversations[0].id}`, { replace: true });
+      return;
+    }
+
+    creatingConversationRef.current = true;
+    setIsCreating(true);
+    void (async () => {
+      try {
+        const created = await apiFetch<ConversationDetail>("/api/conversations", {
+          method: "POST",
+          body: JSON.stringify({}),
+        });
+        lastCreatedConversationRef.current = created.id;
+        await queryClient.invalidateQueries({ queryKey: ["conversations"] });
+        navigate(`/app/chat/${created.id}`, { replace: true });
+      } catch (err) {
+        creatingConversationRef.current = false;
+        setIsCreating(false);
+        setStreamError(err instanceof Error ? err.message : "Impossible de créer la conversation.");
+      } finally {
+        // Note: creatingConversationRef is reset when conversationId becomes truthy (above branch).
+        // If navigation never completes, the ref stays true to block re-entry until recovery.
+      }
+    })();
+  }, [user, conversationId, conversations, conversationsLoading, navigate, queryClient]);
+
+  // Auto-resize the composer textarea as the user types.
+  useEffect(() => {
+    const el = composerTextareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [input]);
 
   const {
     data: activeConv,
@@ -276,13 +324,28 @@ export function ChatWorkspacePage() {
   };
 
   const handleCreateNew = async () => {
-    const created = await apiFetch<ConversationDetail>("/api/conversations", {
-      method: "POST",
-      body: JSON.stringify({}),
-    });
-    await queryClient.invalidateQueries({ queryKey: ["conversations"] });
-    setSelectedSupplierIds([]);
-    navigate(`/app/chat/${created.id}`);
+    if (creatingConversationRef.current) return;
+    // If a conversation was just created (by effect or previous call) and we haven't
+    // navigated to it yet, go there instead of creating a duplicate.
+    if (lastCreatedConversationRef.current) {
+      navigate(`/app/chat/${lastCreatedConversationRef.current}`, { replace: true });
+      return;
+    }
+    creatingConversationRef.current = true;
+    setIsCreating(true);
+    try {
+      const created = await apiFetch<ConversationDetail>("/api/conversations", {
+        method: "POST",
+        body: JSON.stringify({}),
+      });
+      lastCreatedConversationRef.current = created.id;
+      await queryClient.invalidateQueries({ queryKey: ["conversations"] });
+      setSelectedSupplierIds([]);
+      navigate(`/app/chat/${created.id}`, { replace: true });
+    } finally {
+      creatingConversationRef.current = false;
+      setIsCreating(false);
+    }
   };
 
   const handleRename = async (id: string, title: string) => {
@@ -304,8 +367,18 @@ export function ChatWorkspacePage() {
   };
 
   const handleDelete = async (id: string) => {
-    await apiFetch(`/api/conversations/${id}`, { method: "DELETE" });
-    await queryClient.invalidateQueries({ queryKey: ["conversations"] });
+    // Optimistically remove from the cached list so the UI updates instantly.
+    queryClient.setQueryData<ConversationSummary[]>(["conversations"], (prev) =>
+      prev ? prev.filter((c) => c.id !== id) : prev
+    );
+    try {
+      await apiFetch(`/api/conversations/${id}`, { method: "DELETE" });
+    } catch (err) {
+      // Treat 404 as idempotent: the conversation is already gone.
+      if (!(err instanceof ApiError && err.status === 404)) throw err;
+    } finally {
+      await queryClient.invalidateQueries({ queryKey: ["conversations"] });
+    }
     if (id === conversationId) navigate("/app/chat");
   };
 
@@ -475,6 +548,7 @@ export function ChatWorkspacePage() {
             onRename={(id, t) => void handleRename(id, t)}
             onArchive={(id) => void handleArchive(id)}
             onDelete={(id) => void handleDelete(id)}
+            isCreating={isCreating}
           />
         </aside>
       )}
@@ -558,7 +632,7 @@ export function ChatWorkspacePage() {
 
             {!convLoading && !convError && messages.length === 0 && !isStreaming && (
               <div className="bm-empty-state">
-                <div className="bm-empty-mark" aria-hidden="true"><Boxes className="h-6 w-6" /></div>
+                <div className="bm-empty-mark" aria-hidden="true"><AiBotAvatar size={100} emotion="neutral" activity="idle" colors={["#EB7215", "#EB7215"]} label="Assistant BatiMatch" /></div>
                 <p className="bm-eyebrow">VOTRE CATALOGUE BTP, EN DIRECT</p>
                 <h2>Que cherchez-vous<br /><span>pour votre chantier&nbsp;?</span></h2>
                 <p className="bm-empty-intro">Décrivez un matériau, une quantité et une ville. BatiMatch recherche dans le catalogue fournisseur et cite les fiches utilisées.</p>
@@ -592,7 +666,7 @@ export function ChatWorkspacePage() {
               return (
                 <div key={msg.id} className="bm-assistant-turn flex items-start gap-4">
                   <div className="bm-assistant-mark flex h-9 w-9 shrink-0 items-center justify-center text-orange">
-                    <Sparkles className="h-4 w-4" />
+                    <AiBotAvatar size={28} emotion="neutral" activity="idle" colors={["#EB7215", "#EB7215"]} label="Assistant BatiMatch" />
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="bm-answer-label">RÉPONSE BATIMATCH</div>
@@ -610,11 +684,11 @@ export function ChatWorkspacePage() {
             {isStreaming && (
               <div className="bm-assistant-turn flex items-start gap-4">
                 <div className="bm-assistant-mark flex h-9 w-9 shrink-0 items-center justify-center text-orange">
-                  <Sparkles className="h-4 w-4 animate-pulse" />
+                  <Orb state={orbStateForStatus(streamingStatus)} size={24} />
                 </div>
                 <div className="flex-1 min-w-0 space-y-2">
                   {streamingStatus && (
-                    <div className="bm-stream-status text-xs font-medium text-navy/65">{streamingStatus}</div>
+                    <div className="bm-stream-status text-xs font-medium text-navy/65" role="status" aria-live="polite">{streamingStatus}</div>
                   )}
                   {streamingText && (
                     <div className="bm-answer-prose text-[15px] leading-relaxed text-navy whitespace-pre-wrap">
@@ -630,7 +704,7 @@ export function ChatWorkspacePage() {
               <div className="rounded-[12px] border border-error/35 bg-error/10 p-3.5 text-xs font-medium text-error">
                 {streamError}
                 {!conversationId && (
-                  <Button size="sm" variant="outline" onClick={() => { setStreamError(null); setCreateAttempt((value) => value + 1); }}>
+                  <Button size="sm" variant="outline" onClick={() => { setStreamError(null); void handleCreateNew(); }}>
                     Réessayer
                   </Button>
                 )}
@@ -665,24 +739,25 @@ export function ChatWorkspacePage() {
 
         {/* Fixed bottom composer */}
         <div className="bm-composer-wrap px-4 py-4 sm:px-8 shrink-0">
-          <form onSubmit={handleFormSubmit} className="bm-composer mx-auto max-w-[850px] flex items-end gap-2.5">
-            <textarea
+          <form onSubmit={handleFormSubmit} className="bm-composer flex items-end gap-2">
+            <Textarea
+              ref={composerTextareaRef}
               rows={1}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
               placeholder="Posez une question sur les produits, les prix ou les fournisseurs…"
-              className="bm-composer-input flex-1 max-h-40 min-h-[48px] resize-y px-3.5 py-3 text-sm text-navy placeholder:text-navy/45 focus:outline-none"
+              className="bm-composer-input flex-1 max-h-[200px] resize-none text-sm text-navy placeholder:text-navy/45 focus:outline-none"
             />
             <Button
               type="submit"
               variant="primary"
               size="md"
-              className="bm-send-button"
+              className="bm-prompt-button"
               disabled={!input.trim() || Boolean(streamingStatus)}
               aria-label="Envoyer"
             >
-              <Send className="h-4 w-4" />
+              <Send className="h-5 w-5" />
             </Button>
           </form>
         </div>
@@ -717,6 +792,7 @@ export function ChatWorkspacePage() {
               onArchive={(id) => void handleArchive(id)}
               onDelete={(id) => void handleDelete(id)}
               onCloseMobile={() => setMobileLeftOpen(false)}
+              isCreating={isCreating}
             />
           </div>
         </div>

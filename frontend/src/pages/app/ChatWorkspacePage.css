@@ -39,14 +39,10 @@
 .bm-empty-mark {
   display: grid;
   place-items: center;
-  width: 52px;
-  height: 52px;
+  width: 120px;
+  height: 120px;
   margin: 0 auto 24px;
   color: #eb7215;
-  background: #fff;
-  border: 1px solid #e8dfd8;
-  border-radius: 16px;
-  box-shadow: 0 12px 28px rgba(28, 37, 42, .06);
 }
 
 .bm-empty-state h2 {
@@ -95,7 +91,8 @@
 .bm-user-message { border-radius: 16px 16px 3px 16px; background: #1e2a35; box-shadow: 0 5px 16px rgba(24, 35, 43, .08); }
 .bm-user-avatar { background: #e1e8e8; }
 .bm-assistant-turn { padding-top: 3px; animation: bm-rise .3s ease-out both; }
-.bm-assistant-mark { background: #fff; border: 1px solid #e4e7e5; border-radius: 11px; box-shadow: 0 4px 14px rgba(24, 36, 43, .04); }
+.bm-assistant-mark {
+}
 .bm-answer-label { margin: 21px 0 9px; }
 .bm-answer-prose { max-width: 720px; color: #1b2934; font-size: 15px; line-height: 1.85; }
 .bm-stream-status { padding: 14px 0; }
@@ -140,10 +137,11 @@
 .bm-citation-preview-action { display: flex; align-items: center; gap: 4px; color: #75818a; font-size: 10px; }
 
 .bm-composer-wrap { background: linear-gradient(180deg, rgba(245, 247, 246, 0), #f5f7f6 23%); }
-.bm-composer { padding: 7px 8px 7px 8px; border: 1px solid #d1d9db; border-radius: 17px; background: #fff; box-shadow: 0 15px 40px rgba(19, 33, 42, .11), 0 2px 5px rgba(19, 33, 42, .04); }
-.bm-composer:focus-within { border-color: #eb8a45; box-shadow: 0 0 0 3px rgba(235, 114, 21, .11), 0 15px 40px rgba(19, 33, 42, .09); }
-.bm-composer-input { border: 0; background: transparent; resize: none; line-height: 1.45; }
-.bm-send-button { width: 45px; height: 45px; border-radius: 12px; }
+.bm-composer { padding: 10px 12px; border: 1px solid #d1d9db; border-radius: 16px; background: #fff; box-shadow: 0 10px 30px rgba(19, 33, 42, .08), 0 1px 3px rgba(19, 33, 42, .04); }
+.bm-composer:focus-within { border-color: #eb8a45; box-shadow: 0 0 0 3px rgba(235, 114, 21, .11), 0 10px 30px rgba(19, 33, 42, .08), 0 1px 3px rgba(19, 33, 42, .04); }
+.bm-composer-input { border: 0; background: transparent; resize: none; line-height: 1.5; min-height: 20px; }
+.bm-prompt-button { width: 44px; height: 44px; border-radius: 12px; }
+.bm-prompt-button svg { color: #fff; }
 
 .bm-sidebar { background: #111c27; color: #e8edf0; border-right: 1px solid #253440; }
 .bm-sidebar .border-concrete { border-color: #2b3944; }
