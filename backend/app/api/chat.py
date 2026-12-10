@@ -19,7 +19,7 @@ from app.api.deps import get_current_user, require_verified_email
 from app.core.database import get_db
 from app.core.rate_limit import enforce_rate_limit
 from app.models.chat import Conversation, Message
-from app.models.catalogue import Product
+from app.models.catalogue import Product, Supplier, VerificationStatus
 from app.models.identity import User
 from app.services.category_images import category_image_url
 from app.services.media import load_media_urls
@@ -37,28 +37,45 @@ router = APIRouter(prefix="/api/conversations", tags=["conversations"])
 log = logging.getLogger(__name__)
 
 
-def _message_responses_with_source_images(db: Session, messages: list[Message]) -> list[MessageResponse]:
+def _message_responses_with_source_details(db: Session, messages: list[Message]) -> list[MessageResponse]:
     responses = [MessageResponse.model_validate(message) for message in messages]
-    missing_ids: set[uuid.UUID] = set()
+    missing_product_ids: set[uuid.UUID] = set()
+    missing_supplier_ids: set[uuid.UUID] = set()
     for response in responses:
         for block in response.structured_blocks:
             if block.get("type") != "sources":
                 continue
             for source in block.get("data", {}).get("items", []):
-                if source.get("image_url") or not source.get("product_id"):
-                    continue
-                try:
-                    missing_ids.add(uuid.UUID(source["product_id"]))
-                except (ValueError, TypeError):
-                    continue
+                if not source.get("image_url") and source.get("product_id"):
+                    try:
+                        missing_product_ids.add(uuid.UUID(source["product_id"]))
+                    except (ValueError, TypeError):
+                        pass
+                if "supplier_verified" not in source and source.get("supplier_id"):
+                    try:
+                        missing_supplier_ids.add(uuid.UUID(source["supplier_id"]))
+                    except (ValueError, TypeError):
+                        pass
 
-    if not missing_ids:
+    if not missing_product_ids and not missing_supplier_ids:
         return responses
-    products = db.scalars(
-        select(Product).where(Product.id.in_(missing_ids)).options(selectinload(Product.category))
-    ).all()
-    media_urls = load_media_urls(db, (p.category.image_file_id for p in products if p.category))
-    images = {str(p.id): category_image_url(p.category, media_urls) for p in products if p.category}
+    images: dict[str, str] = {}
+    if missing_product_ids:
+        products = db.scalars(
+            select(Product).where(Product.id.in_(missing_product_ids)).options(selectinload(Product.category))
+        ).all()
+        media_urls = load_media_urls(db, (p.category.image_file_id for p in products if p.category))
+        images = {str(p.id): category_image_url(p.category, media_urls) for p in products if p.category}
+    suppliers = db.scalars(select(Supplier).where(Supplier.id.in_(missing_supplier_ids))).all() if missing_supplier_ids else []
+    supplier_details = {
+        str(supplier.id): {
+            "supplier_name": supplier.name,
+            "supplier_type": supplier.supplier_type,
+            "supplier_city": supplier.city,
+            "supplier_verified": supplier.verification_status == VerificationStatus.VERIFIED,
+        }
+        for supplier in suppliers
+    }
     for response in responses:
         response.structured_blocks = deepcopy(response.structured_blocks)
         for block in response.structured_blocks:
@@ -66,6 +83,8 @@ def _message_responses_with_source_images(db: Session, messages: list[Message]) 
                 for source in block.get("data", {}).get("items", []):
                     if not source.get("image_url"):
                         source["image_url"] = images.get(source.get("product_id"))
+                    for key, value in supplier_details.get(source.get("supplier_id"), {}).items():
+                        source.setdefault(key, value)
     return responses
 
 
@@ -144,7 +163,7 @@ def create_conversation(
         context_jsonb=conv.context_jsonb,
         created_at=conv.created_at,
         updated_at=conv.updated_at,
-        messages=_message_responses_with_source_images(db, conv.messages),
+        messages=_message_responses_with_source_details(db, conv.messages),
     )
 
 
@@ -162,7 +181,7 @@ def get_conversation(
         context_jsonb=conv.context_jsonb,
         created_at=conv.created_at,
         updated_at=conv.updated_at,
-        messages=_message_responses_with_source_images(db, conv.messages),
+        messages=_message_responses_with_source_details(db, conv.messages),
     )
 
 

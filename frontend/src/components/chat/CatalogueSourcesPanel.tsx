@@ -1,4 +1,4 @@
-import { BookOpenText, ExternalLink, X } from "lucide-react";
+import { BadgeCheck, BookOpenText, ExternalLink, X } from "lucide-react";
 import { Link } from "react-router-dom";
 import type { CatalogueSource } from "@/types/chat";
 
@@ -38,8 +38,24 @@ export function CatalogueSourcesPanel({ groups, onClose }: CatalogueSourcesPanel
                   {group.items.map((source) => (
                     <Link key={`${source.number}-${source.supplier_id}-${source.product_id}`} to={source.url} target="_blank" rel="noopener noreferrer" className="bm-panel-source-card">
                       {source.image_url && <span className="bm-panel-source-image"><img src={source.image_url} alt="" loading="lazy" /></span>}
-                      <span className="bm-panel-source-number">{String(source.number).padStart(2, "0")}</span>
-                      <span className="bm-panel-source-title">{source.title}</span>
+                      <span className="bm-panel-source-content">
+                        <span className="bm-panel-source-heading">
+                          <span className="bm-panel-source-number">{String(source.number).padStart(2, "0")}</span>
+                          <span className="bm-panel-source-title">{source.title}</span>
+                        </span>
+                        {source.supplier_name && (
+                          <span className="bm-panel-supplier">
+                            <span className="bm-panel-supplier-label">Fournisseur</span>
+                            <span className="bm-panel-supplier-name">{source.supplier_name}</span>
+                            {(source.supplier_type || source.supplier_city) && (
+                              <span className="bm-panel-supplier-meta">
+                                {[source.supplier_type === "carriere" ? "Carrière" : source.supplier_type?.replaceAll("_", " "), source.supplier_city].filter(Boolean).join(" · ")}
+                              </span>
+                            )}
+                            {source.supplier_verified && <span className="bm-panel-supplier-verified"><BadgeCheck className="h-3 w-3" aria-hidden="true" /> Vérifié</span>}
+                          </span>
+                        )}
+                      </span>
                       <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     </Link>
                   ))}

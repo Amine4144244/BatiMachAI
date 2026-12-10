@@ -1,7 +1,10 @@
 import json
 import uuid
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
+from app.api.chat import _message_responses_with_source_details
+from app.models.catalogue import VerificationStatus
 from app.agent.tools import (
     compare_suppliers_tool,
     extract_requirements_tool,
@@ -10,6 +13,33 @@ from app.agent.tools import (
 )
 from app.agent.orchestrator import _renumber_sources, _select_chat_model, run_agent_turn
 from app.agent.catalogue_search import hybrid_product_ids, product_embedding_text, product_content_hash
+
+
+def test_saved_source_backfills_supplier_details_without_changing_stored_blocks():
+    supplier_id = uuid.uuid4()
+    source = {
+        "number": 1, "supplier_id": str(supplier_id), "product_id": "",
+        "title": "Ciment — Atlas", "image_url": "/images/ciment.svg",
+        "url": "/suppliers/atlas",
+    }
+    message = SimpleNamespace(
+        id=uuid.uuid4(), role="assistant", content="Atlas [1].",
+        structured_blocks=[{"type": "sources", "data": {"items": [source]}}],
+        created_at=datetime.now(timezone.utc),
+    )
+    supplier = SimpleNamespace(
+        id=supplier_id, name="Atlas", supplier_type="distributeur",
+        city="Casablanca", verification_status=VerificationStatus.VERIFIED,
+    )
+    db = SimpleNamespace(scalars=lambda _statement: SimpleNamespace(all=lambda: [supplier]))
+
+    response = _message_responses_with_source_details(db, [message])[0]
+    enriched = response.structured_blocks[0]["data"]["items"][0]
+    assert enriched["supplier_name"] == "Atlas"
+    assert enriched["supplier_type"] == "distributeur"
+    assert enriched["supplier_city"] == "Casablanca"
+    assert enriched["supplier_verified"] is True
+    assert "supplier_name" not in source
 
 
 def test_catalogue_search_uses_lexical_results_before_embedding_migration(monkeypatch):

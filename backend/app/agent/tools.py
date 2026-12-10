@@ -30,6 +30,15 @@ def _source_images(db: Session, products: list[Product]) -> dict[str, str]:
     }
 
 
+def _supplier_source_details(supplier: Supplier) -> dict[str, Any]:
+    return {
+        "supplier_name": supplier.name,
+        "supplier_type": supplier.supplier_type,
+        "supplier_city": supplier.city,
+        "supplier_verified": supplier.verification_status == VerificationStatus.VERIFIED,
+    }
+
+
 def _normalize_city(value: str | None) -> str | None:
     if not value:
         return None
@@ -290,6 +299,10 @@ def search_suppliers_tool(
                     "product_id": product["id"],
                     "title": f"{product['name']} — {sup['name']}",
                     "image_url": source_images.get(product["id"]),
+                    "supplier_name": sup["name"],
+                    "supplier_type": sup["supplier_type"],
+                    "supplier_city": sup["city"],
+                    "supplier_verified": sup["is_verified"],
                     "url": f"/suppliers/{sup['slug']}?product={product['id']}#product-{product['id']}",
                 })
         if sources:
@@ -389,11 +402,13 @@ def get_supplier_details_tool(
             "product_id": product["id"],
             "title": f"{product['name']} — {sup.name}",
             "image_url": product_images.get(product["id"]),
+            **_supplier_source_details(sup),
             "url": f"/suppliers/{sup.slug}?product={product['id']}#product-{product['id']}",
         }
         for idx, product in enumerate(products[:6])
     ] or [{"number": 1, "supplier_id": str(sup.id), "product_id": "",
-            "title": f"Fiche fournisseur — {sup.name}", "url": f"/suppliers/{sup.slug}"}]}})
+            "title": f"Fiche fournisseur — {sup.name}",
+            **_supplier_source_details(sup), "url": f"/suppliers/{sup.slug}"}]}})
     data["sources"] = blocks[-1]["data"]["items"]
     return data, blocks
 
@@ -451,6 +466,7 @@ def compare_suppliers_tool(
             "number": len(sources) + 1, "supplier_id": str(sup.id),
             "product_id": str(best_prod.id) if best_prod else "",
             "title": f"{best_prod.name} — {sup.name}" if best_prod else f"Fiche fournisseur — {sup.name}",
+            **_supplier_source_details(sup),
             "url": (f"/suppliers/{sup.slug}?product={best_prod.id}#product-{best_prod.id}"
                     if best_prod else f"/suppliers/{sup.slug}"),
         })

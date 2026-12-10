@@ -22,6 +22,10 @@ export interface CatalogueSource {
   product_id: string;
   title: string;
   image_url?: string | null;
+  supplier_name?: string;
+  supplier_type?: string;
+  supplier_city?: string;
+  supplier_verified?: boolean;
   url: string;
 }
 
