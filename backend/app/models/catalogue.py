@@ -23,6 +23,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
 from app.models.base import TimestampMixin, UUIDPrimaryKeyMixin
+from app.models.identity import User
 
 
 class VerificationStatus(str, enum.Enum):
@@ -108,6 +109,39 @@ class Supplier(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         back_populates="supplier",
         cascade="all, delete-orphan",
     )
+    comments: Mapped[list["SupplierComment"]] = relationship(
+        back_populates="supplier",
+        cascade="all, delete-orphan",
+        order_by="desc(SupplierComment.created_at)",
+    )
+
+
+class SupplierComment(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    __tablename__ = "supplier_comments"
+    __table_args__ = (
+        CheckConstraint(
+            "rating IS NULL OR (rating >= 1 AND rating <= 5)",
+            name="ck_supplier_comment_rating",
+        ),
+    )
+
+    supplier_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("suppliers.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    rating: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+    supplier: Mapped["Supplier"] = relationship(back_populates="comments")
+    user: Mapped["User"] = relationship()
 
 
 class SupplierBuildingPhoto(UUIDPrimaryKeyMixin, TimestampMixin, Base):

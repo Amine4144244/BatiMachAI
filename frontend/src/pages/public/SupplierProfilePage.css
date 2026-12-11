@@ -174,3 +174,33 @@
   .sp-quote, .sp-phone { transition: none; }
   .sp-quote:hover { transform: none; }
 }
+
+/* Commentaires & avis sur le profil fournisseur */
+.sp-comments { margin-top: 30px; border: 1px solid #0c06000d; background: #ffffffed; border-radius: 22px; box-shadow: 0 3px 12px #20100705; padding: 26px; }
+.sp-comment-form { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; width: 100%; }
+.sp-comment-rating { display: flex; align-items: center; gap: 8px; }
+.sp-rating-label { font-size: 12px; font-weight: 500; color: #656970; }
+.sp-star { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border: none; background: transparent; color: #cbd5e1; cursor: pointer; padding: 0; border-radius: 6px; transition: color .15s, transform .1s; }
+.sp-star:hover { color: #f97316; }
+.sp-star--on { color: #f97316; }
+.sp-star:disabled { cursor: default; }
+.sp-star:disabled.sp-star--on { color: #f97316; }
+.sp-comment-textarea { width: 100%; resize: vertical; min-height: 88px; font-size: 13px; }
+.sp-comment-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; width: 100%; }
+.sp-comment-notice { color: #348840; font-weight: 500; }
+.sp-comment-error { color: #c0392b; font-weight: 500; }
+.sp-comment-login { color: #656970; font-size: 13px; margin-top: 8px; }
+.sp-comment-list { width: 100%; margin-top: 16px; display: flex; flex-direction: column; gap: 12px; border-top: 1px solid #0c06000c; padding-top: 16px; }
+.sp-comment-item { width: 100%; display: flex; flex-direction: column; gap: 6px; }
+.sp-comment-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; width: 100%; }
+.sp-comment-author { font-size: 13px; font-weight: 600; color: #0c0600; }
+.sp-comment-stars { display: flex; gap: 3px; flex-shrink: 0; }
+.sp-comment-date { font-size: 11px; color: #8c8f96; margin-left: auto; flex-shrink: 0; }
+.sp-comment-body { width: 100%; font-size: 13px; color: #5f6570; line-height: 1.6; white-space: pre-line; margin: 0; }
+.sp-comment-item .sp-star--on { color: #f97316; }
+
+@media (max-width: 800px) {
+  .sp-comment-actions { flex-direction: column; align-items: stretch; }
+  .sp-comment-actions > button { width: 100%; }
+  .sp-comment-notice, .sp-comment-error { width: 100%; text-align: left; }
+}

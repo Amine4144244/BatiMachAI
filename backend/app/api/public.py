@@ -16,6 +16,7 @@ from app.models.catalogue import (
     Product,
     Supplier,
     SupplierBuildingModel,
+    SupplierComment,
     SupplierDeliveryZone,
     SupplierMember,
     VerificationStatus,
@@ -39,6 +40,8 @@ from app.schemas.public import (
     SupplierApplicationResponse,
     SupplierAskRequest,
     SupplierAskResponse,
+    SupplierCommentCreate,
+    SupplierCommentPublic,
     SupplierDetailPublic,
     SupplierProfileMap,
     SupplierSummaryPublic,
@@ -255,6 +258,7 @@ def get_supplier_by_slug(slug: str, db: Session = Depends(get_db)):
         .options(
             selectinload(Supplier.delivery_zones),
             selectinload(Supplier.products).selectinload(Product.category),
+            selectinload(Supplier.comments).selectinload(SupplierComment.user),
         )
     )
     if not supplier:
@@ -327,6 +331,97 @@ def get_supplier_by_slug(slug: str, db: Session = Depends(get_db)):
             for c in sorted(categories_map.values(), key=lambda c: c.sort_order)
         ],
         products=[_to_product_summary(p, media_urls) for p in active_products],
+        comments=[
+            SupplierCommentPublic(
+                id=c.id,
+                supplier_id=c.supplier_id,
+                user_id=c.user_id,
+                user_name=c.user.full_name,
+                content=c.content,
+                rating=c.rating,
+                created_at=c.created_at,
+            )
+            for c in (supplier.comments or [])
+        ],
+    )
+
+
+@router.get(
+    "/suppliers/{slug}/comments",
+    response_model=list[SupplierCommentPublic],
+)
+def list_supplier_comments(slug: str, db: Session = Depends(get_db)):
+    """List the comments published on a supplier's profile (public read)."""
+    supplier = db.scalar(
+        select(Supplier).where(Supplier.slug == slug, Supplier.is_active.is_(True))
+    )
+    if not supplier:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Fournisseur introuvable.",
+        )
+    comments = db.scalars(
+        select(SupplierComment)
+        .where(SupplierComment.supplier_id == supplier.id)
+        .options(selectinload(SupplierComment.user))
+        .order_by(SupplierComment.created_at.desc())
+    ).all()
+    return [
+        SupplierCommentPublic(
+            id=c.id,
+            supplier_id=c.supplier_id,
+            user_id=c.user_id,
+            user_name=c.user.full_name,
+            content=c.content,
+            rating=c.rating,
+            created_at=c.created_at,
+        )
+        for c in comments
+    ]
+
+
+@router.post(
+    "/suppliers/{slug}/comments",
+    response_model=SupplierCommentPublic,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_supplier_comment(
+    slug: str,
+    payload: SupplierCommentCreate,
+    current_user: User = Depends(require_verified_email),
+    db: Session = Depends(get_db),
+):
+    """Add a comment to a supplier's profile. Requires a verified email."""
+    supplier = db.scalar(
+        select(Supplier).where(Supplier.slug == slug, Supplier.is_active.is_(True))
+    )
+    if not supplier:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Fournisseur introuvable.",
+        )
+    comment = SupplierComment(
+        supplier_id=supplier.id,
+        user_id=current_user.id,
+        content=payload.content.strip(),
+        rating=payload.rating,
+    )
+    if not comment.content:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Le commentaire ne peut pas être vide.",
+        )
+    db.add(comment)
+    db.commit()
+    db.refresh(comment)
+    return SupplierCommentPublic(
+        id=comment.id,
+        supplier_id=comment.supplier_id,
+        user_id=comment.user_id,
+        user_name=current_user.full_name,
+        content=comment.content,
+        rating=comment.rating,
+        created_at=comment.created_at,
     )
 
 

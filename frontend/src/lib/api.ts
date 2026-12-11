@@ -222,6 +222,22 @@ export interface SupplierDetailPublic {
   delivery_zones: DeliveryZonePublic[];
   categories: CategoryPublic[];
   products: ProductSummaryPublic[];
+  comments: SupplierCommentPublic[];
+}
+
+export interface SupplierCommentPublic {
+  id: string;
+  supplier_id: string;
+  user_id: string;
+  user_name: string;
+  content: string;
+  rating: number | null;
+  created_at: string;
+}
+
+export interface SupplierCommentCreate {
+  content: string;
+  rating: number | null;
 }
 
 export interface SupplierProfileMap {
@@ -281,4 +297,18 @@ export async function startSupplierQuoteConversation(
     }),
   });
   return res.conversation_id;
+}
+
+export async function listSupplierComments(slug: string): Promise<SupplierCommentPublic[]> {
+  return apiFetch<SupplierCommentPublic[]>(`/api/public/suppliers/${slug}/comments`);
+}
+
+export async function createSupplierComment(
+  slug: string,
+  payload: SupplierCommentCreate,
+): Promise<SupplierCommentPublic> {
+  return apiFetch<SupplierCommentPublic>(`/api/public/suppliers/${slug}/comments`, {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
 }

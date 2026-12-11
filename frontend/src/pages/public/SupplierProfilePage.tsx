@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   ArrowRight,
@@ -9,9 +9,11 @@ import {
   CreditCard,
   Mail,
   MapPin,
+  MessageCircle,
   Package,
   Phone,
   Send,
+  Star,
   ShieldCheck,
   Truck,
 } from "lucide-react";
@@ -21,12 +23,16 @@ import { PublicLayout } from "@/components/layout/PublicLayout";
 import { SupplierProfileMiniMap } from "@/components/shared/SupplierProfileMiniMap";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
-import { Input } from "@/components/ui/Input";
+import { Input, Textarea } from "@/components/ui/Input";
 import { ErrorState, Skeleton } from "@/components/ui/StateBlocks";
 import {
   apiFetch,
   startSupplierQuoteConversation,
+  listSupplierComments,
+  createSupplierComment,
   type ProductSummaryPublic,
+  type SupplierCommentCreate,
+  type SupplierCommentPublic,
   type SupplierDetailPublic,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -45,6 +51,11 @@ export function SupplierProfilePage() {
   const [searchParams] = useSearchParams();
   const citedProductId = searchParams.get("product");
   const { user } = useAuth();
+  const queryClient = useQueryClient();
+  const [commentText, setCommentText] = useState("");
+  const [rating, setRating] = useState<number | null>(null);
+  const [commentNotice, setCommentNotice] = useState<string | null>(null);
+  const [commentError, setCommentError] = useState<string | null>(null);
   const [showAllProducts, setShowAllProducts] = useState(false);
   const [question, setQuestion] = useState("");
   const [requestingQuote, setRequestingQuote] = useState(false);
@@ -54,6 +65,32 @@ export function SupplierProfilePage() {
     queryKey: ["public", "supplier", slug],
     queryFn: () => apiFetch<SupplierDetailPublic>(`/api/public/suppliers/${slug}`),
     enabled: Boolean(slug),
+  });
+
+  const { data: comments = [], isLoading: commentsLoading } = useQuery({
+    queryKey: ["public", "supplier", slug, "comments"],
+    queryFn: () => listSupplierComments(slug!),
+    enabled: Boolean(slug),
+  });
+
+  const commentMutation = useMutation({
+    mutationFn: (payload: SupplierCommentCreate) =>
+      createSupplierComment(slug!, payload),
+    onSuccess: (added) => {
+      queryClient.setQueryData<SupplierCommentPublic[]>(
+        ["public", "supplier", slug, "comments"],
+        (prev) => [added, ...(prev ?? [])],
+      );
+      setCommentText("");
+      setRating(null);
+      setCommentNotice("Commentaire publié.");
+      setCommentError(null);
+    },
+    onError: (err) => {
+      setCommentError(
+        err instanceof Error ? err.message : "Impossible de publier le commentaire.",
+      );
+    },
   });
 
   useEffect(() => {
@@ -102,6 +139,12 @@ export function SupplierProfilePage() {
     e.preventDefault();
     if (!question.trim() || askMutation.isPending) return;
     askMutation.mutate(question.trim());
+  };
+
+  const handlePublishComment = (e: FormEvent) => {
+    e.preventDefault();
+    if (!commentText.trim() || commentMutation.isPending) return;
+    commentMutation.mutate({ content: commentText.trim(), rating });
   };
 
   const initials = supplier
@@ -220,6 +263,7 @@ export function SupplierProfilePage() {
                 <p className="sp-description">{supplier.description || "Aucune description détaillée renseignée pour ce fournisseur."}</p>
                 <dl className="sp-contact-list">
                   {supplier.address && <div><MapPin size={17} aria-hidden="true" /><div><dt>Adresse</dt><dd>{supplier.address}</dd></div></div>}
+                  {supplier.phone && <div><Phone size={17} aria-hidden="true" /><div><dt>Téléphone</dt><dd><a href={`tel:${supplier.phone}`}>{supplier.phone}</a></dd></div></div>}
                   {supplier.email && <div><Mail size={17} aria-hidden="true" /><div><dt>E-mail</dt><dd><a href={`mailto:${supplier.email}`}>{supplier.email}</a></dd></div></div>}
                   {supplier.business_hours && <div><Clock size={17} aria-hidden="true" /><div><dt>Horaires</dt><dd>{supplier.business_hours}</dd></div></div>}
                   {supplier.payment_terms && <div><CreditCard size={17} aria-hidden="true" /><div><dt>Conditions de paiement</dt><dd>{supplier.payment_terms}</dd></div></div>}
@@ -256,6 +300,84 @@ export function SupplierProfilePage() {
                 </div>
               </aside>
             </div>
+
+            {/* Comments & reviews */}
+            <section className="sp-card sp-comments" aria-labelledby="supplier-comments">
+              <div className="sp-section-heading">
+                <h2 id="supplier-comments"><MessageCircle size={20} aria-hidden="true" />Commentaires &amp; avis</h2>
+              </div>
+              {user && user.email_verified ? (
+                <form onSubmit={handlePublishComment} className="sp-comment-form">
+                  <div className="sp-comment-rating">
+                    <span className="sp-rating-label">Votre note</span>
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <button
+                        type="button"
+                        key={n}
+                        aria-label={`Note ${n} sur 5`}
+                        onClick={() => setRating(n)}
+                        className={`sp-star ${rating === n ? "sp-star--on" : ""}`}
+                        disabled={commentMutation.isPending}
+                      >
+                        <Star size={18} strokeWidth={1.5} aria-hidden="true" />
+                      </button>
+                    ))}
+                  </div>
+                  <Textarea
+                    value={commentText}
+                    onChange={(e) => setCommentText(e.target.value)}
+                    placeholder="Partagez votre expérience avec ce fournisseur…"
+                    className="sp-comment-textarea"
+                    rows={3}
+                    disabled={commentMutation.isPending}
+                  />
+                  <div className="sp-comment-actions">
+                    {commentNotice && <span className="sp-comment-notice">{commentNotice}</span>}
+                    {commentError && <span className="sp-comment-error" role="alert">{commentError}</span>}
+                    <Button
+                      type="submit"
+                      variant="primary"
+                      disabled={!commentText.trim() || rating === null || commentMutation.isPending}
+                    >
+                      {commentMutation.isPending ? "Publication…" : "Publier le commentaire"}
+                    </Button>
+                  </div>
+                </form>
+              ) : (
+                <p className="sp-comment-login">
+                  Connectez-vous (e-mail vérifié) pour laisser un commentaire sur ce fournisseur.
+                </p>
+              )}
+              <div className="sp-comment-list">
+                {commentsLoading ? (
+                  <p className="sp-muted">Chargement des commentaires…</p>
+                ) : comments.length === 0 ? (
+                  <p className="sp-muted">Aucun commentaire pour le moment. Soyez le premier à partager votre avis.</p>
+                ) : (
+                  comments.map((comment) => (
+                    <div key={comment.id} className="sp-comment-item">
+                      <div className="sp-comment-header">
+                        <span className="sp-comment-author">{comment.user_name}</span>
+                        <div className="sp-comment-stars">
+                          {[1, 2, 3, 4, 5].map((n) => (
+                            <Star
+                              key={n}
+                              size={14}
+                              strokeWidth={1.5}
+                              className={`sp-star ${comment.rating !== null && n <= comment.rating ? "sp-star--on" : ""}`}
+                              aria-hidden="true"
+                            />
+                          ))}
+                        </div>
+                        <span className="sp-comment-date">{new Date(comment.created_at).toLocaleDateString("fr-FR")}</span>
+                      </div>
+                      <p className="sp-comment-body">{comment.content}</p>
+                    </div>
+                  ))
+                )}
+              </div>
+            </section>
+
           </>}
         </div>
       </div>

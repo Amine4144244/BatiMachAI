@@ -111,6 +111,23 @@ class SupplierProfileMap(BaseModel):
     model_bearing_deg: float
 
 
+class SupplierCommentPublic(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    supplier_id: uuid.UUID
+    user_id: uuid.UUID
+    user_name: str
+    content: str
+    rating: int | None = None
+    created_at: datetime
+
+
+class SupplierCommentCreate(BaseModel):
+    content: str = Field(min_length=2, max_length=2000)
+    rating: int | None = Field(default=None, ge=1, le=5)
+
+
 class SupplierDetailPublic(BaseModel):
     id: uuid.UUID
     name: str
@@ -133,6 +150,7 @@ class SupplierDetailPublic(BaseModel):
     delivery_zones: list[DeliveryZonePublic]
     categories: list[CategoryPublic]
     products: list[ProductSummaryPublic]
+    comments: list[SupplierCommentPublic] = []
 
 
 class PublicMetaResponse(BaseModel):
