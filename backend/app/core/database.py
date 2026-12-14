@@ -17,12 +17,17 @@ def build_engine_kwargs(database_url: str) -> dict:
         connect_args["prepare_threshold"] = None
         # Neon already pools connections; a second, fixed-size QueuePool can
         # exhaust during concurrent requests and time out before SQL runs.
-        return {"poolclass": NullPool, "connect_args": connect_args}
+        return {
+            "poolclass": NullPool,
+            "pool_pre_ping": True,
+            "connect_args": connect_args,
+        }
     return {
         "pool_pre_ping": True,
         "pool_recycle": 300,
         "pool_size": 5,
         "max_overflow": 10,
+        "pool_timeout": 30,
         "connect_args": connect_args,
     }
 

@@ -6,7 +6,7 @@ import json
 import logging
 import uuid
 from copy import deepcopy
-from collections.abc import Generator
+from collections.abc import AsyncGenerator, Generator
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -233,7 +233,7 @@ def update_conversation_context(
     "/{conversation_id}/messages",
     dependencies=[Depends(enforce_rate_limit("chat_messages", max_requests=25, window_seconds=60))],
 )
-def send_chat_message(
+async def send_chat_message(
     conversation_id: uuid.UUID,
     payload: ChatMessageInput,
     current_user: User = Depends(require_verified_email),
@@ -320,7 +320,7 @@ def send_chat_message(
         if m.role in ("user", "assistant") and m.content
     ]
 
-    def event_stream() -> Generator[str, None, None]:
+    async def event_stream() -> AsyncGenerator[str, None]:
         gen = run_agent_turn(
             db=db,
             conversation=conv,
@@ -331,29 +331,32 @@ def send_chat_message(
         try:
             while True:
                 try:
-                    ev = next(gen)
+                    ev = await gen.__anext__()
+                    if ev["event"] == "done":
+                        # Final event from the agent turn: persist assistant message
+                        conv.context_jsonb = ev["data"]["context"]
+                        assistant_msg = Message(
+                            conversation_id=conv.id,
+                            role="assistant",
+                            request_id=payload.request_id if user_text else None,
+                            content=ev["data"]["text"],
+                            structured_blocks=ev["data"]["blocks"],
+                        )
+                        db.add(assistant_msg)
+                        db.commit()
+                        db.refresh(assistant_msg)
+                        yield _format_sse(
+                            "done",
+                            {
+                                "message_id": str(assistant_msg.id),
+                                "title": conv.title,
+                                "context": ev["data"]["context"],
+                            },
+                        )
+                        break
                     yield _format_sse(ev["event"], ev["data"])
-                except StopIteration as stop:
-                    final_text, blocks, updated_ctx = stop.value
-                    conv.context_jsonb = updated_ctx
-                    assistant_msg = Message(
-                        conversation_id=conv.id,
-                        role="assistant",
-                        request_id=payload.request_id if user_text else None,
-                        content=final_text,
-                        structured_blocks=blocks,
-                    )
-                    db.add(assistant_msg)
-                    db.commit()
-                    db.refresh(assistant_msg)
-                    yield _format_sse(
-                        "done",
-                        {
-                            "message_id": str(assistant_msg.id),
-                            "title": conv.title,
-                            "context": updated_ctx,
-                        },
-                    )
+                except StopAsyncIteration:
+                    # Generator exited without a final done event (should not happen).
                     break
         except Exception:
             if user_text:

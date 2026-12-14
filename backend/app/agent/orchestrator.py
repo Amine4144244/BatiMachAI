@@ -6,10 +6,10 @@ import json
 import logging
 import re
 import time
-from collections.abc import Generator
+from collections.abc import AsyncGenerator, Generator
 from typing import Any
 
-from openai import APIStatusError, OpenAI
+from openai import APIStatusError, AsyncOpenAI, OpenAI
 from sqlalchemy.orm import Session
 
 from app.agent.tools import (
@@ -97,6 +97,24 @@ def _create_chat_completion(client: OpenAI, model: str, *, stream: bool, **kwarg
             raise
         log.warning("Fast chat model unavailable (%s); using primary model", exc.status_code)
         return client.chat.completions.create(model=settings.llm_model, stream=stream, **kwargs), settings.llm_model
+
+
+async def _create_chat_completion_async(client: AsyncOpenAI, model: str, *, stream: bool, **kwargs: Any):
+    """Non-blocking LLM completion for the FastAPI async endpoint."""
+    settings = get_settings()
+    fast_kwargs = (
+        {"extra_body": {"chat_template_kwargs": {"enable_thinking": False}}}
+        if model == settings.llm_fast_model else {}
+    )
+    try:
+        resp = await client.chat.completions.create(model=model, stream=stream, **fast_kwargs, **kwargs)
+        return resp, model
+    except APIStatusError as exc:
+        if model != settings.llm_fast_model or exc.status_code not in (400, 404, 410, 422):
+            raise
+        log.warning("Fast chat model unavailable (%s); using primary model", exc.status_code)
+        resp = await client.chat.completions.create(model=settings.llm_model, stream=stream, **kwargs)
+        return resp, settings.llm_model
 
 TOOL_DEFINITIONS = [
     {
@@ -299,17 +317,26 @@ def get_llm_client() -> OpenAI:
                   timeout=120.0, max_retries=0)
 
 
-def run_agent_turn(
+def get_async_llm_client() -> AsyncOpenAI:
+    """Create a non-blocking OpenAI client for async FastAPI endpoints."""
+    settings = get_settings()
+    if not settings.llm_api_key:
+        raise RuntimeError("Clé API NVIDIA Build (LLM_API_KEY) non configurée.")
+    return AsyncOpenAI(base_url=settings.llm_base_url, api_key=settings.llm_api_key,
+                       timeout=120.0, max_retries=0)
+
+
+async def run_agent_turn(
     db: Session,
     conversation: Conversation,
     history_messages: list[dict[str, str]],
     current_user: User | None,
     selected_supplier_ids: list[str] | None = None,
-    llm_client: OpenAI | None = None,
-) -> Generator[dict[str, Any], None, tuple[str, list[dict[str, Any]], dict[str, Any]]]:
+    llm_client: AsyncOpenAI | None = None,
+) -> AsyncGenerator[dict[str, Any], tuple[str, list[dict[str, Any]], dict[str, Any]]]:
     """Run tool-calling loop, yield SSE events, and return final text, blocks, and updated context."""
     settings = get_settings()
-    client = llm_client or get_llm_client()
+    client = llm_client or get_async_llm_client()
     model = _select_chat_model(history_messages)
     log.info("Chat turn using model %s", model)
     latest_user_text = next((m["content"] for m in reversed(history_messages) if m["role"] == "user"), "")
@@ -336,7 +363,7 @@ def run_agent_turn(
     displayed_text = ""
     for _step in range(3):
         started_at = time.perf_counter()
-        resp, model = _create_chat_completion(
+        resp, model = await _create_chat_completion_async(
             client, model, stream=False,
             temperature=0.1,
             max_tokens=1200,
@@ -484,7 +511,7 @@ def run_agent_turn(
     if not final_text:
         yield {"event": "status", "data": {"label": "Rédaction de la réponse..."}}
         started_at = time.perf_counter()
-        resp, model = _create_chat_completion(
+        resp, model = await _create_chat_completion_async(
             client, model, stream=True,
             temperature=0.2,
             max_tokens=1200,
@@ -495,7 +522,7 @@ def run_agent_turn(
             final_text = (resp.choices[0].message.content or "").strip()
         else:
             streamed = True
-            for part in resp:
+            async for part in resp:
                 # NVIDIA also emits usage/heartbeat chunks with no choices.
                 choices = getattr(part, "choices", None)
                 if not choices:
@@ -526,4 +553,11 @@ def run_agent_turn(
         for i in range(0, len(final_text), chunk_size):
             yield {"event": "delta", "data": {"text": final_text[i : i + chunk_size]}}
 
-    return final_text, collected_blocks, context_state
+    yield {
+        "event": "done",
+        "data": {
+            "text": final_text,
+            "blocks": collected_blocks,
+            "context": context_state,
+        },
+    }

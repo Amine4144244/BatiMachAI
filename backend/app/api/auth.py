@@ -42,6 +42,7 @@ from app.schemas.auth import (
     VerifyEmailOtpRequest,
 )
 from app.services.email import EmailService, get_email_service
+from app.jobs import enqueue_verification_email
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 logger = logging.getLogger("batimatch.auth")
@@ -148,10 +149,15 @@ def issue_email_verification_otp(
         "code": code,
         "expires_minutes": settings.email_verification_expire_minutes,
     }
-    if background_tasks is not None:
-        background_tasks.add_task(_dispatch_otp_safe, email_service, **send_kwargs)
-    else:
-        email_service.send_verification_otp(**send_kwargs)
+    # Send via RQ background job when Redis is configured; fall back to the
+    # previous synchronous / BackgroundTasks behavior otherwise.
+    try:
+        enqueue_verification_email(**send_kwargs)
+    except (RuntimeError, ImportError):
+        if background_tasks is not None:
+            background_tasks.add_task(_dispatch_otp_safe, email_service, **send_kwargs)
+        else:
+            email_service.send_verification_otp(**send_kwargs)
 
 
 @router.post("/guest", response_model=GuestSessionResponse)

@@ -17,12 +17,14 @@ from app.api.building_photos import router as building_photos_router
 from app.api.building_models import supplier_router as supplier_building_models_router, admin_router as admin_building_models_router, preview_router as building_model_preview_router
 from app.core.config import get_settings
 from app.core.database import check_db_connection
+from app.core.cache import init_cache
 
 settings = get_settings()
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    init_cache(settings.redis_url)
     if settings.storage_backend == "local":
         upload_root = settings.resolved_upload_dir
         (upload_root / "public").mkdir(parents=True, exist_ok=True)

@@ -25,6 +25,7 @@ from app.models.chat import Conversation, Message
 from app.models.identity import User, UserRole
 from app.services.media import load_media_urls
 from app.services.category_images import category_image_url
+from app.core.cache import get, set
 from app.schemas.public import (
     CategoryPublic,
     DeliveryZonePublic,
@@ -78,6 +79,10 @@ def _to_product_summary(product: Product, media_urls: dict[uuid.UUID, str] | Non
 
 @router.get("/categories", response_model=list[CategoryPublic])
 def list_categories(db: Session = Depends(get_db)):
+    cached = get("categories:list")
+    if cached is not None:
+        return [CategoryPublic.model_validate(item) for item in cached]
+
     rows = db.execute(
         select(
             Category,
@@ -93,7 +98,7 @@ def list_categories(db: Session = Depends(get_db)):
     ).all()
 
     media_urls = load_media_urls(db, [cat.image_file_id for cat, _ in rows])
-    return [
+    items = [
         CategoryPublic(
             id=cat.id,
             slug=cat.slug,
@@ -106,10 +111,16 @@ def list_categories(db: Session = Depends(get_db)):
         )
         for cat, count in rows
     ]
+    set("categories:list", [item.model_dump() for item in items], ttl=300)
+    return items
 
 
 @router.get("/meta", response_model=PublicMetaResponse)
 def get_public_meta(db: Session = Depends(get_db)):
+    cached = get("public:meta")
+    if cached is not None:
+        return PublicMetaResponse.model_validate(cached)
+
     supplier_cities = db.scalars(
         select(Supplier.city).where(Supplier.is_active.is_(True)).distinct()
     ).all()
@@ -125,11 +136,13 @@ def get_public_meta(db: Session = Depends(get_db)):
         select(Supplier.supplier_type).where(Supplier.is_active.is_(True)).distinct()
     ).all()
 
-    return PublicMetaResponse(
+    response = PublicMetaResponse(
         cities=sorted({c for c in [*supplier_cities, *zone_cities] if c}),
         regions=sorted({r for r in regions if r}),
         supplier_types=sorted({t for t in supplier_types if t}),
     )
+    set("public:meta", response.model_dump(), ttl=600)
+    return response
 
 
 @router.get("/suppliers", response_model=PaginatedSuppliersResponse)

@@ -39,6 +39,7 @@ class Settings(BaseSettings):
 
     frontend_url: str = "http://localhost:5173"
     rate_limit_enabled: bool = True
+    redis_url: str = ""
     neon_auth_url: str = ""
 
     email_backend: Literal["console", "resend", "smtp"] = "console"
