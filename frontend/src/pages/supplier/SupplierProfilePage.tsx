@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileText, ImagePlus, Plus, Save, Trash2, Upload, X } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
+import { MOROCCAN_CITIES } from "@/types/moroccan-cities";
 import { SupplierLayout } from "@/components/layout/SupplierLayout";
 import { SupplierLocationCard } from "@/components/supplier/SupplierLocationCard";
 import { BuildingPhotosCard } from "@/components/supplier/BuildingPhotosCard";
@@ -353,7 +354,17 @@ export function SupplierProfilePage() {
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div>
                       <label className="block text-xs font-medium text-ink mb-1">Ville *</label>
-                      <Input required value={city} onChange={(e) => setCity(e.target.value)} />
+                      <Select
+                        defaultValue={city}
+                        onChange={(e) => setCity(e.target.value)}
+                      >
+                        <option value="" disabled>
+                          Sélectionner une ville
+                        </option>
+                        {MOROCCAN_CITIES.map((c) => (
+                          <option key={c} value={c}>{c}</option>
+                        ))}
+                      </Select>
                     </div>
                     <div>
                       <label className="block text-xs font-medium text-ink mb-1">Région *</label>

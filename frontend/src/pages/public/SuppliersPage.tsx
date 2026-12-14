@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { MOROCCAN_CITIES } from "@/types/moroccan-cities";
 import { Filter, Search, X } from "lucide-react";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -85,10 +86,11 @@ export function SuppliersPage() {
           }}
         >
           <option value="">Toutes les villes</option>
+          {MOROCCAN_CITIES.map((c) => (
+            <option key={c} value={c}>{c}</option>
+          ))}
           {(meta?.cities ?? []).map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
+            <option key={c + "_api"} value={c}>{c}</option>
           ))}
         </Select>
       </div>
