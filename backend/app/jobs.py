@@ -32,7 +32,11 @@ def _get_queue() -> rq.Queue:
     redis_url = settings.redis_url.strip()
     if not redis_url:
         raise RuntimeError("REDIS_URL is required for background job queue")
-    _redis_conn = Redis.from_url(redis_url, decode_responses=True)
+    try:
+        _redis_conn = Redis.from_url(redis_url, decode_responses=True)
+        _redis_conn.ping()
+    except Exception as exc:
+        raise RuntimeError(f"Redis unavailable at {redis_url}: {exc}") from exc
     _queue = rq.Queue("batimatch", connection=_redis_conn)
     return _queue
 

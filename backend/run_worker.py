@@ -1,9 +1,4 @@
-"""RQ worker for BatiMatch background jobs.
-
-Run with:  python run_worker.py
-
-Requires REDIS_URL in .env and a running Redis server.
-"""
+from __future__ import annotations
 
 import logging
 import sys
@@ -16,7 +11,6 @@ from redis import Redis
 import rq
 
 from app.core.config import get_settings
-from app.jobs import _get_queue
 
 logging.basicConfig(
     level=logging.INFO,
@@ -25,14 +19,37 @@ logging.basicConfig(
 log = logging.getLogger("batimatch.worker")
 
 
+def _ensure_redis_available(redis_url: str) -> Redis:
+    """Create a Redis client and verify connectivity before starting the worker."""
+    conn = Redis.from_url(redis_url, decode_responses=True)
+    try:
+        conn.ping()
+    except Exception as exc:
+        log.error(
+            "Cannot connect to Redis at %s: %s\n"
+            "  1) Install Redis (Windows: https://github.com/microsoftarchive/redis/releases, or use WSL/Docker)\n"
+            "  2) Start the Redis server (redis-server.exe or docker run -p 6379:6379 redis)\n"
+            "  3) Make sure REDIS_URL in .env points to it (default: redis://localhost:6379/0)\n"
+            "  4) Run this script with the project venv: .venv\\Scripts\\python.exe run_worker.py",
+            redis_url,
+            exc,
+        )
+        sys.exit(1)
+    return conn
+
+
 def main() -> None:
     settings = get_settings()
     redis_url = settings.redis_url.strip()
     if not redis_url:
-        log.error("REDIS_URL is not set; cannot start worker.")
+        log.error(
+            "REDIS_URL is not set in .env; cannot start worker.\n"
+            "  Add: REDIS_URL=redis://localhost:6379/0\n"
+            "  Then start Redis and re-run.",
+        )
         sys.exit(1)
 
-    conn = Redis.from_url(redis_url, decode_responses=True)
+    conn = _ensure_redis_available(redis_url)
     queue = rq.Queue("batimatch", connection=conn)
 
     worker = rq.Worker([queue], connection=conn)
