@@ -5,17 +5,17 @@ import {
   FileText,
   LogIn,
   LogOut,
-  MessageSquare,
   Pencil,
   Plus,
+  Search,
   Trash2,
+  X,
 } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState, type KeyboardEvent } from "react";
 import { Link } from "react-router-dom";
 import type { ConversationSummary } from "@/types/chat";
 import { useAuth } from "@/lib/auth";
 import { Button } from "@/components/ui/Button";
-import { Input } from "@/components/ui/Input";
 import { Sheet, SheetContent, SheetOverlay, SheetClose } from "@/components/ui/sheet";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -42,6 +42,13 @@ function groupConversations(items: ConversationSummary[]) {
   return groups;
 }
 
+function getInitials(name?: string | null, email?: string | null): string {
+  const source = (name || email || "U").trim();
+  const parts = source.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+  return source.slice(0, 2).toUpperCase();
+}
+
 interface SidebarProps {
   conversations: ConversationSummary[];
   activeId?: string;
@@ -66,17 +73,39 @@ export function ConversationSidebar({
   const { user, logout } = useAuth();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
 
-  const grouped = groupConversations(conversations);
+  const filtered = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return conversations;
+    return conversations.filter((c) => c.title.toLowerCase().includes(q));
+  }, [conversations, searchQuery]);
+
+  const grouped = useMemo(() => groupConversations(filtered), [filtered]);
   const isMobile = Boolean(onCloseMobile);
 
+  const commitRename = (id: string) => {
+    if (editingTitle.trim()) onRename(id, editingTitle.trim());
+    setEditingId(null);
+  };
+
+  const handleRenameKeyDown = (e: KeyboardEvent<HTMLInputElement>, id: string) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      commitRename(id);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      setEditingId(null);
+    }
+  };
+
   const header = (
-    <div className="flex items-center justify-between border-b border-[#2b3944] px-4 h-14 shrink-0">
-      <Link to="/" className="flex items-center gap-2">
-        <div className="flex h-8 w-8 items-center justify-center rounded-[9px] bg-[#1b2a35] border border-[#2b3944]">
-          <Building2 className="h-4 w-4 text-[#EB7215]" />
+    <div className="flex h-14 items-center justify-between px-4 shrink-0">
+      <Link to="/" className="flex items-center gap-2.5 group">
+        <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#FDF1E8] border border-[#F6BE93]/60 text-[#EB7215]">
+          <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
         </div>
-        <span className="font-heading text-base font-bold text-[#f4f6f7]">
+        <span className="font-heading text-[15px] font-bold tracking-[-0.02em] text-[#0F172A]">
           BatiMatch <span className="text-[#EB7215]">AI</span>
         </span>
       </Link>
@@ -84,154 +113,211 @@ export function ConversationSidebar({
     </div>
   );
 
-  const newSearchButton = (
-    <div className="p-3">
-      <Button variant="primary" size="sm" className="w-full justify-start" onClick={onCreateNew} disabled={isCreating}>
-        {isCreating ? (
-          <span className="flex items-center gap-2"><Plus className="h-4 w-4" /> Création en cours…</span>
-        ) : (
-          <span className="flex items-center gap-2"><Plus className="h-4 w-4" /> Nouvelle recherche</span>
-        )}
-      </Button>
+  const controls = (
+    <div className="px-3 pb-2.5 space-y-2 shrink-0">
+      <button
+        type="button"
+        onClick={onCreateNew}
+        disabled={isCreating}
+        className="flex w-full items-center justify-between rounded-[11px] border border-[#E2E8F0] bg-white px-3 py-2 text-[13px] font-medium text-[#0F172A] shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-all hover:border-[#EB7215]/55 hover:bg-[#FFFBF8] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EB7215] cursor-pointer"
+      >
+        <span className="flex items-center gap-2">
+          <span className="flex h-5 w-5 items-center justify-center rounded-md bg-[#EB7215] text-white">
+            <Plus className="h-3.5 w-3.5 stroke-[2.5]" aria-hidden="true" />
+          </span>
+          <span>{isCreating ? "Création en cours…" : "Nouvelle recherche"}</span>
+        </span>
+      </button>
+
+      {conversations.length > 3 && (
+        <div className="relative">
+          <Search
+            className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#94A3B8]"
+            aria-hidden="true"
+          />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Filtrer l'historique…"
+            aria-label="Filtrer les conversations"
+            className="h-8 w-full rounded-[9px] border border-transparent bg-[#ECEFF3]/80 pl-8 pr-7 text-xs text-[#0F172A] placeholder:text-[#94A3B8] transition-colors focus:border-[#CBD5E1] focus:bg-white focus:outline-none"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              aria-label="Effacer le filtre"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-[#94A3B8] hover:text-[#475569] cursor-pointer"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 
   const list = (
-    <ScrollArea className="flex-1 px-2.5 space-y-4">
-      {Object.entries(grouped).map(([label, list]) => {
-        if (list.length === 0) return null;
-        return (
-          <div key={label}>
-            <div className="px-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-[#8a97a0]">
-              {label}
-            </div>
-            <div className="space-y-0.5">
-              {list.map((conv) => {
-                const isActive = conv.id === activeId;
-                const isEditing = editingId === conv.id;
-                return (
-                  <div
-                    key={conv.id}
-                    className={`group flex items-center justify-between gap-1 rounded-[10px] px-2.5 py-2 text-xs transition-colors ${
-                      isActive
-                        ? `bg-[#263541] font-semibold text-[#f4f6f7] border border-[#2b3944]`
-                        : `text-[#e8edf0]/90 hover:bg-[#263541]`
-                    }`}
-                  >
-                    {isEditing ? (
-                      <div className="flex flex-1 items-center gap-1">
-                        <Input
-                          value={editingTitle}
-                          onChange={(e) => setEditingTitle(e.target.value)}
-                          className="h-7 px-2 py-1 text-xs border border-[#2b3944] bg-[#111c27] text-[#e8edf0] placeholder:text-[#bac5cc]/60 focus:border-[#EB7215]"
-                          autoFocus
-                        />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (editingTitle.trim()) onRename(conv.id, editingTitle.trim());
-                            setEditingId(null);
-                          }}
-                          className="p-1 text-[#26865B] hover:text-[#26865B]/90"
-                        >
-                          <Check className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    ) : (
-                      <>
-                        <Link
-                          to={`/app/chat/${conv.id}`}
-                          onClick={onCloseMobile}
-                          className="flex flex-1 items-center gap-2 truncate"
-                        >
-                          <div className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#1b2a35] border border-[#2b3944] text-[#EB7215]">
-                            <MessageSquare className="h-3 w-3" />
+    <ScrollArea className="flex-1 px-2.5 py-1">
+      {filtered.length === 0 ? (
+        <div className="px-2.5 py-6 text-center text-xs text-[#94A3B8]">
+          {searchQuery ? "Aucune conversation correspondante." : "Vos recherches apparaîtront ici."}
+        </div>
+      ) : (
+        <div className="space-y-4 pb-4">
+          {Object.entries(grouped).map(([label, items]) => {
+            if (items.length === 0) return null;
+            return (
+              <div key={label}>
+                <div className="px-2.5 pb-1 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">
+                  {label}
+                </div>
+                <div className="space-y-0.5">
+                  {items.map((conv) => {
+                    const isActive = conv.id === activeId;
+                    const isEditing = editingId === conv.id;
+
+                    return (
+                      <div
+                        key={conv.id}
+                        className={`group relative flex items-center justify-between gap-1 rounded-[9px] px-2.5 py-1.5 text-[13px] transition-colors ${
+                          isActive
+                            ? "bg-[#EAECEF] font-medium text-[#0F172A]"
+                            : "text-[#475569] hover:bg-[#EFEFF2]/80 hover:text-[#0F172A]"
+                        }`}
+                      >
+                        {isEditing ? (
+                          <div className="flex flex-1 items-center gap-1">
+                            <input
+                              value={editingTitle}
+                              onChange={(e) => setEditingTitle(e.target.value)}
+                              onKeyDown={(e) => handleRenameKeyDown(e, conv.id)}
+                              className="h-7 flex-1 min-w-0 rounded-md border border-[#EB7215] bg-white px-2 text-xs text-[#0F172A] focus:outline-none"
+                              autoFocus
+                            />
+                            <button
+                              type="button"
+                              onClick={() => commitRename(conv.id)}
+                              aria-label="Valider le titre"
+                              className="rounded p-1 text-[#26865B] hover:bg-[#26865B]/10 cursor-pointer"
+                            >
+                              <Check className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingId(null)}
+                              aria-label="Annuler"
+                              className="rounded p-1 text-[#64748B] hover:bg-[#E2E8F0] cursor-pointer"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
                           </div>
-                          <span className="truncate text-[#e8edf0]">{conv.title}</span>
-                        </Link>
-                        <div className="hidden group-hover:flex items-center gap-0.5 shrink-0">
-                          <Tooltip content="Renommer">
-                            <button
-                              type="button"
-                              title="Renommer"
-                              onClick={() => {
-                                setEditingId(conv.id);
-                                setEditingTitle(conv.title);
-                              }}
-                              className="p-1 text-[#bac5cc] hover:text-[#f4f6f7]"
+                        ) : (
+                          <>
+                            <Link
+                              to={`/app/chat/${conv.id}`}
+                              onClick={onCloseMobile}
+                              className="flex-1 truncate py-0.5 leading-snug"
                             >
-                              <Pencil className="h-3 w-3" />
-                            </button>
-                          </Tooltip>
-                          <Tooltip content="Archiver">
-                            <button
-                              type="button"
-                              title="Archiver"
-                              onClick={() => onArchive(conv.id)}
-                              className="p-1 text-[#bac5cc] hover:text-[#f4f6f7]"
-                            >
-                              <Archive className="h-3 w-3" />
-                            </button>
-                          </Tooltip>
-                          <Tooltip content="Supprimer">
-                            <button
-                              type="button"
-                              title="Supprimer"
-                              onClick={() => onDelete(conv.id)}
-                              className="p-1 text-[#bac5cc] hover:text-[#d9534f]"
-                            >
-                              <Trash2 className="h-3 w-3" />
-                            </button>
-                          </Tooltip>
-                        </div>
-                      </>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        );
-      })}
+                              {conv.title}
+                            </Link>
+                            <div className="hidden group-hover:flex group-focus-within:flex items-center gap-0.5 shrink-0 pl-1">
+                              <Tooltip content="Renommer">
+                                <button
+                                  type="button"
+                                  aria-label="Renommer"
+                                  onClick={() => {
+                                    setEditingId(conv.id);
+                                    setEditingTitle(conv.title);
+                                  }}
+                                  className="rounded-md p-1 text-[#64748B] hover:bg-white hover:text-[#0F172A] cursor-pointer"
+                                >
+                                  <Pencil className="h-3 w-3" />
+                                </button>
+                              </Tooltip>
+                              <Tooltip content="Archiver">
+                                <button
+                                  type="button"
+                                  aria-label="Archiver"
+                                  onClick={() => onArchive(conv.id)}
+                                  className="rounded-md p-1 text-[#64748B] hover:bg-white hover:text-[#0F172A] cursor-pointer"
+                                >
+                                  <Archive className="h-3 w-3" />
+                                </button>
+                              </Tooltip>
+                              <Tooltip content="Supprimer">
+                                <button
+                                  type="button"
+                                  aria-label="Supprimer"
+                                  onClick={() => onDelete(conv.id)}
+                                  className="rounded-md p-1 text-[#64748B] hover:bg-white hover:text-[#D9534F] cursor-pointer"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              </Tooltip>
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </ScrollArea>
   );
 
   const bottom = (
-    <div className="border-t border-[#2b3944] p-3 space-y-1.5 text-xs">
+    <div className="border-t border-[#E6EAEF] p-2.5 space-y-0.5 text-[12.5px] shrink-0">
       <Link
         to="/app/rfqs"
-        className="flex items-center gap-2 rounded-[10px] px-2.5 py-2 font-medium text-[#e8edf0]/90 hover:bg-[#263541] hover:text-[#f4f6f7]"
+        onClick={onCloseMobile}
+        className="flex items-center gap-2.5 rounded-[9px] px-2.5 py-2 font-medium text-[#334155] transition-colors hover:bg-[#EAECEF]/80 hover:text-[#0F172A]"
       >
-        <FileText className="h-4 w-4 text-[#EB7215]" />
-        Mes demandes de devis (RFQs)
+        <FileText className="h-3.5 w-3.5 text-[#EB7215]" aria-hidden="true" />
+        <span>Mes demandes de devis</span>
       </Link>
       <Link
         to="/suppliers"
-        className="flex items-center gap-2 rounded-[10px] px-2.5 py-2 text-[#bac5cc] hover:text-[#f4f6f7] hover:bg-[#263541]"
+        onClick={onCloseMobile}
+        className="flex items-center gap-2.5 rounded-[9px] px-2.5 py-2 text-[#64748B] transition-colors hover:bg-[#EAECEF]/80 hover:text-[#0F172A]"
       >
-        <Building2 className="h-4 w-4 text-[#bac5cc]/60" />
-        Annuaire fournisseurs
+        <Building2 className="h-3.5 w-3.5 text-[#94A3B8]" aria-hidden="true" />
+        <span>Annuaire fournisseurs</span>
       </Link>
 
-      <div className="pt-2 border-t border-[#2b3944]">
+      <div className="pt-2 mt-1.5 border-t border-[#E6EAEF]">
         {user ? (
-          <div className="flex items-center justify-between gap-2 px-1">
-            <div className="truncate">
-              <div className="font-semibold text-[#f4f6f7] truncate">{user.full_name}</div>
-              <div className="text-[11px] text-[#bac5cc] truncate">{user.email}</div>
+          <div className="flex items-center justify-between gap-2 rounded-[10px] px-2 py-1.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#0F172A] text-[11px] font-semibold text-white">
+                {getInitials(user.full_name, user.email)}
+              </div>
+              <div className="min-w-0">
+                <div className="truncate text-xs font-semibold text-[#0F172A]">
+                  {user.full_name}
+                </div>
+                <div className="truncate text-[11px] text-[#64748B]">{user.email}</div>
+              </div>
             </div>
-            <button
-              type="button"
-              onClick={() => void logout()}
-              title="Se déconnecter"
-              className="p-1.5 rounded-lg text-[#bac5cc] hover:bg-[#263541] hover:text-[#f4f6f7]"
-            >
-              <LogOut className="h-4 w-4" />
-            </button>
+            <Tooltip content="Se déconnecter">
+              <button
+                type="button"
+                onClick={() => void logout()}
+                aria-label="Se déconnecter"
+                className="rounded-lg p-1.5 text-[#64748B] transition-colors hover:bg-[#EAECEF] hover:text-[#0F172A] cursor-pointer"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+              </button>
+            </Tooltip>
           </div>
         ) : (
           <Link to="/login">
-            <Button variant="outline" size="sm" className="w-full border-[#2b3944] text-[#bac5cc] hover:bg-[#263541] hover:text-[#f4f6f7]">
+            <Button variant="outline" size="sm" className="w-full">
               <LogIn className="h-3.5 w-3.5" />
               Connexion acheteur
             </Button>
@@ -241,25 +327,32 @@ export function ConversationSidebar({
     </div>
   );
 
-  const content = (<>{header}{newSearchButton}{list}{bottom}</>);
+  const content = (
+    <>
+      {header}
+      {controls}
+      {list}
+      {bottom}
+    </>
+  );
 
-  // Mobile: shadcn/ui Sheet drawer portaled to body.
   if (isMobile) {
     return (
       <Sheet open={true} onOpenChange={() => void onCloseMobile?.()}>
         <SheetOverlay />
-        <SheetContent side="left" className="h-full w-full max-w-[420px] bg-[#111c27] text-[#e8edf0] border-l border-[#2b3944] shadow-xl">
+        <SheetContent
+          side="left"
+          className="flex h-full w-full max-w-[300px] flex-col bg-[#F7F8FA] text-[#0F172A] border-r border-[#E6EAEF] shadow-xl p-0"
+        >
           {content}
         </SheetContent>
       </Sheet>
     );
   }
 
-  // Desktop: fixed sidebar.
   return (
-    <div className="bm-sidebar flex h-full flex-col w-[282px] shrink-0">
+    <div className="flex h-full w-[264px] shrink-0 flex-col border-r border-[#E6EAEF] bg-[#F7F8FA] text-[#0F172A]">
       {content}
     </div>
   );
 }
-

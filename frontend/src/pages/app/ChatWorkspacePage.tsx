@@ -1,19 +1,20 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Orb, type OrbState } from "@yogesharc/thinking-orbs";
-import { AiBotAvatar } from "@aicss/react/ai-bot-avatar";
+import { BotAvatar } from "bot-avatars";
 import {
+  BookOpenText,
+  Check,
+  Copy,
   Lock,
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
-  Send,
-  User,
-  ArrowUpRight,
-  BookOpenText,
+  SlidersHorizontal,
+  X,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { apiFetch, fetchWithAuthRetry, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -26,6 +27,30 @@ import type {
   RFQDraftData,
   StructuredBlock,
 } from "@/types/chat";
+import { AgentStatus } from "@/components/ai-elements/agent-status";
+import {
+  Conversation,
+  ConversationContent,
+  ConversationEmptyState,
+  ConversationScrollButton,
+} from "@/components/ai-elements/conversation";
+import {
+  Message,
+  MessageAction,
+  MessageActions,
+  MessageAvatar,
+  MessageContent,
+  MessageResponse,
+} from "@/components/ai-elements/message";
+import {
+  PromptInput,
+  PromptInputSubmit,
+  PromptInputTextarea,
+  PromptInputToolbar,
+  type PromptStatus,
+} from "@/components/ai-elements/prompt-input";
+import { Source, Sources, SourcesContent, SourcesTrigger } from "@/components/ai-elements/sources";
+import { Suggestion, Suggestions } from "@/components/ai-elements/suggestion";
 import { ContextPanel } from "@/components/chat/ContextPanel";
 import { CatalogueSourcesPanel, type SourceGroup } from "@/components/chat/CatalogueSourcesPanel";
 import { CitationText } from "@/components/chat/CitationText";
@@ -35,7 +60,6 @@ import { AuthModal } from "@/components/auth/AuthModal";
 import { EmailVerificationBanner } from "@/components/auth/EmailVerificationBanner";
 import { EmailVerificationOtpForm } from "@/components/auth/EmailVerificationOtpForm";
 import { Button } from "@/components/ui/Button";
-import { Textarea } from "@/components/ui/Input";
 import { ErrorState, Skeleton } from "@/components/ui/StateBlocks";
 import "./ChatWorkspacePage.css";
 
@@ -66,7 +90,7 @@ function formatCleanChatText(raw: string): string {
 }
 
 function getSources(blocks: StructuredBlock[]): CatalogueSource[] {
-  return blocks.flatMap((block) => block.type === "sources" ? block.data.items : []);
+  return blocks.flatMap((block) => (block.type === "sources" ? block.data.items : []));
 }
 
 function orbStateForStatus(status: string | null): OrbState {
@@ -74,6 +98,13 @@ function orbStateForStatus(status: string | null): OrbState {
   if (/recherche|consultation/i.test(status)) return "searching";
   if (/analyse|extraction|comparaison/i.test(status)) return "reasoning";
   return "working";
+}
+
+function isAbortError(err: unknown): boolean {
+  return (
+    (err instanceof DOMException && err.name === "AbortError") ||
+    (typeof err === "object" && err !== null && "name" in err && (err as { name?: string }).name === "AbortError")
+  );
 }
 
 export function ChatWorkspacePage() {
@@ -91,6 +122,7 @@ export function ChatWorkspacePage() {
   const [input, setInput] = useState("");
   const [selectedSupplierIds, setSelectedSupplierIds] = useState<string[]>([]);
   const [streamingStatus, setStreamingStatus] = useState<string | null>(null);
+  const [completedStatuses, setCompletedStatuses] = useState<string[]>([]);
   const [streamingText, setStreamingText] = useState("");
   const [streamingBlocks, setStreamingBlocks] = useState<StructuredBlock[]>([]);
   const [pendingUserMessage, setPendingUserMessage] = useState<{
@@ -99,17 +131,18 @@ export function ChatWorkspacePage() {
     message: ChatMessage;
   } | null>(null);
   const [streamError, setStreamError] = useState<string | null>(null);
+  const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
   const [pendingDraft, setPendingDraft] = useState<RFQDraftData | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [rfqSubmitting, setRfqSubmitting] = useState(false);
   const [createdRfq, setCreatedRfq] = useState<{ id: string; reference: string } | null>(null);
+  const [isCreating, setIsCreating] = useState(false);
+
   const autoTriggeredRef = useRef<string | null>(null);
   const activeStreamRef = useRef(false);
+  const abortControllerRef = useRef<AbortController | null>(null);
   const creatingConversationRef = useRef(false);
   const lastCreatedConversationRef = useRef<string | null>(null);
-  const messagesEndRef = useRef<HTMLDivElement | null>(null);
-  const composerTextareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const [isCreating, setIsCreating] = useState(false);
 
   const { data: conversations = [], isLoading: conversationsLoading } = useQuery({
     queryKey: ["conversations"],
@@ -117,13 +150,9 @@ export function ChatWorkspacePage() {
     enabled: Boolean(user && user.email_verified),
   });
 
-  // Redirect /app/chat without ID to a new or latest conversation (verified & authenticated only).
-  // Never auto-create when conversations already exist — navigate to the latest instead.
-  // This prevents double session creation: effect auto-creates one, then user clicks "Nouvelle recherche"
-  // and handleCreateNew creates a second one.
+  // Redirect /app/chat without ID to the latest conversation or create one once.
   useEffect(() => {
     if (conversationId) {
-      // We've arrived at a conversation we just created — clear the dedup marker.
       if (lastCreatedConversationRef.current === conversationId) {
         lastCreatedConversationRef.current = null;
       }
@@ -135,14 +164,12 @@ export function ChatWorkspacePage() {
     if (creatingConversationRef.current) return;
     if (conversationsLoading) return;
 
-    // If handleCreateNew just created a conversation we haven't navigated to yet, go there instead.
     if (lastCreatedConversationRef.current) {
       navigate(`/app/chat/${lastCreatedConversationRef.current}`, { replace: true });
       return;
     }
 
     if (conversations.length > 0) {
-      // Existing conversations: open the most recent one instead of creating a duplicate.
       navigate(`/app/chat/${conversations[0].id}`, { replace: true });
       return;
     }
@@ -162,20 +189,16 @@ export function ChatWorkspacePage() {
         creatingConversationRef.current = false;
         setIsCreating(false);
         setStreamError(err instanceof Error ? err.message : "Impossible de créer la conversation.");
-      } finally {
-        // Note: creatingConversationRef is reset when conversationId becomes truthy (above branch).
-        // If navigation never completes, the ref stays true to block re-entry until recovery.
       }
     })();
   }, [user, conversationId, conversations, conversationsLoading, navigate, queryClient]);
 
-  // Auto-resize the composer textarea as the user types.
+  // Abort any active stream on unmount.
   useEffect(() => {
-    const el = composerTextareaRef.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
-  }, [input]);
+    return () => {
+      abortControllerRef.current?.abort();
+    };
+  }, []);
 
   const {
     data: activeConv,
@@ -190,23 +213,30 @@ export function ChatWorkspacePage() {
     refetchOnWindowFocus: () => !activeStreamRef.current,
   });
 
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [activeConv?.messages.length, pendingUserMessage?.message.id, streamingText, streamingBlocks.length]);
+  const handleStopStream = useCallback(() => {
+    abortControllerRef.current?.abort();
+  }, []);
 
   const streamAgentTurn = useCallback(
     async (opts: { content?: string; triggerPending?: boolean; supplierIds?: string[]; requestId?: string }) => {
       if (!conversationId || activeStreamRef.current) return;
       activeStreamRef.current = true;
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+
       setStreamError(null);
+      setCompletedStatuses([]);
       setStreamingStatus("Connexion à l'assistant BatiMatch...");
       setStreamingText("");
       setStreamingBlocks([]);
+
+      let latestStatus: string | null = "Connexion à l'assistant BatiMatch...";
 
       try {
         const res = await fetchWithAuthRetry(`/api/conversations/${conversationId}/messages`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
           body: JSON.stringify({
             content: opts.content ?? null,
             request_id: opts.requestId ?? null,
@@ -249,30 +279,44 @@ export function ChatWorkspacePage() {
             const payload = JSON.parse(dataLine);
 
             if (currentEvent === "status") {
-              setStreamingStatus(payload.label ?? null);
+              const nextLabel: string | null = payload.label ?? null;
+              if (latestStatus && latestStatus !== nextLabel && !latestStatus.startsWith("Connexion")) {
+                const prev = latestStatus;
+                setCompletedStatuses((steps) => (steps.includes(prev) ? steps : [...steps, prev]));
+              }
+              latestStatus = nextLabel;
+              setStreamingStatus(nextLabel);
             } else if (currentEvent === "block") {
               setStreamingBlocks((prev) => [...prev, payload.block]);
             } else if (currentEvent === "delta") {
+              latestStatus = null;
               setStreamingStatus(null);
+              setCompletedStatuses([]);
               setStreamingText((prev) => prev + (payload.text ?? ""));
             } else if (currentEvent === "replace") {
               setStreamingText(payload.text ?? "");
             } else if (currentEvent === "error") {
               setStreamError(payload.detail ?? "Erreur de l'agent IA.");
             } else if (currentEvent === "done") {
+              latestStatus = null;
               setStreamingStatus(null);
+              setCompletedStatuses([]);
               setStreamingText("");
               setStreamingBlocks([]);
             }
           }
         }
       } catch (err) {
-        setStreamError(
-          err instanceof Error ? err.message : "Impossible de joindre l'assistant IA.",
-        );
+        if (!isAbortError(err)) {
+          setStreamError(
+            err instanceof Error ? err.message : "Impossible de joindre l'assistant IA.",
+          );
+        }
       } finally {
         activeStreamRef.current = false;
+        abortControllerRef.current = null;
         setStreamingStatus(null);
+        setCompletedStatuses([]);
         setStreamingText("");
         setStreamingBlocks([]);
         await queryClient.invalidateQueries({ queryKey: ["conversation", conversationId] });
@@ -283,7 +327,7 @@ export function ChatWorkspacePage() {
     [conversationId, queryClient, selectedSupplierIds],
   );
 
-  // Auto-trigger response when arriving from "/" hero search with an unanswered initial message
+  // Auto-trigger response when arriving from "/" hero search with an unanswered initial message.
   useEffect(() => {
     if (!activeConv || streamingStatus) return;
     const msgs = activeConv.messages;
@@ -324,17 +368,22 @@ export function ChatWorkspacePage() {
     void handleSendText(input);
   };
 
-  const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      void handleSendText(input);
+  const handleCopyMessage = async (messageId: string, rawText: string) => {
+    const clean = formatCleanChatText(rawText);
+    if (!clean) return;
+    try {
+      await navigator.clipboard.writeText(clean);
+      setCopiedMessageId(messageId);
+      window.setTimeout(() => {
+        setCopiedMessageId((curr) => (curr === messageId ? null : curr));
+      }, 1800);
+    } catch {
+      // Clipboard API unavailable in non-secure context
     }
   };
 
   const handleCreateNew = async () => {
     if (creatingConversationRef.current) return;
-    // If a conversation was just created (by effect or previous call) and we haven't
-    // navigated to it yet, go there instead of creating a duplicate.
     if (lastCreatedConversationRef.current) {
       navigate(`/app/chat/${lastCreatedConversationRef.current}`, { replace: true });
       return;
@@ -375,14 +424,12 @@ export function ChatWorkspacePage() {
   };
 
   const handleDelete = async (id: string) => {
-    // Optimistically remove from the cached list so the UI updates instantly.
     queryClient.setQueryData<ConversationSummary[]>(["conversations"], (prev) =>
-      prev ? prev.filter((c) => c.id !== id) : prev
+      prev ? prev.filter((c) => c.id !== id) : prev,
     );
     try {
       await apiFetch(`/api/conversations/${id}`, { method: "DELETE" });
     } catch (err) {
-      // Treat 404 as idempotent: the conversation is already gone.
       if (!(err instanceof ApiError && err.status === 404)) throw err;
     } finally {
       await queryClient.invalidateQueries({ queryKey: ["conversations"] });
@@ -467,12 +514,22 @@ export function ChatWorkspacePage() {
       onSelectFollowUp={(option) => void handleSendText(option)}
       onOpenContextPanel={() => setContextEditorOpen(true)}
       onCompareSelected={() => void handleSendText("Compare les fournisseurs sélectionnés.")}
-      onPrepareRFQ={() => void handleSendText("Prépare une demande de devis (RFQ) pour les fournisseurs sélectionnés.")}
+      onPrepareRFQ={() =>
+        void handleSendText("Prépare une demande de devis (RFQ) pour les fournisseurs sélectionnés.")
+      }
       onConfirmRFQ={handleConfirmRFQ}
     />
   );
 
   const isStreaming = Boolean(streamingStatus || streamingText || streamingBlocks.length > 0);
+  const promptStatus: PromptStatus = streamingText
+    ? "streaming"
+    : streamingStatus
+      ? "submitted"
+      : streamError
+        ? "error"
+        : "ready";
+
   const persistedMessages = activeConv?.messages ?? [];
   const shouldShowPendingUser =
     pendingUserMessage !== null &&
@@ -481,19 +538,27 @@ export function ChatWorkspacePage() {
   const messages = shouldShowPendingUser
     ? [...persistedMessages, pendingUserMessage.message]
     : persistedMessages;
+
   const sourceGroups: SourceGroup[] = messages
     .filter((message) => message.role === "assistant")
-    .map((message, index) => ({ id: message.id, label: `Réponse ${index + 1}`, items: getSources(message.structured_blocks) }))
+    .map((message, index) => ({
+      id: message.id,
+      label: `Réponse ${index + 1}`,
+      items: getSources(message.structured_blocks),
+    }))
     .filter((group) => group.items.length > 0);
   const liveSources = getSources(streamingBlocks);
   if (liveSources.length > 0) {
     sourceGroups.push({ id: "streaming", label: "Réponse en cours", items: liveSources });
   }
+  const totalSourceCount = sourceGroups.reduce((acc, g) => acc + g.items.length, 0);
+  const activeCity = activeConv?.context_jsonb?.city?.trim() || "";
+  const stickKey = `${messages.length}-${streamingStatus ?? ""}-${streamingText.length}-${streamingBlocks.length}`;
 
   if (!authLoading && !user) {
     return (
       <div className="min-h-screen bg-offwhite flex items-center justify-center px-4">
-        <div className="w-full max-w-md rounded-[14px] border border-concrete bg-white p-7 text-center space-y-4 shadow-xs">
+        <div className="w-full max-w-md rounded-[16px] border border-concrete bg-white p-7 text-center space-y-4 shadow-xs">
           <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-offwhite text-navy">
             <Lock className="h-5 w-5" />
           </div>
@@ -524,7 +589,7 @@ export function ChatWorkspacePage() {
   if (!authLoading && user && !user.email_verified) {
     return (
       <div className="min-h-screen bg-offwhite flex items-center justify-center px-4">
-        <div className="w-full max-w-md rounded-[14px] border border-concrete bg-white p-7 space-y-4 shadow-xs">
+        <div className="w-full max-w-md rounded-[16px] border border-concrete bg-white p-7 space-y-4 shadow-xs">
           <div className="text-center space-y-2">
             <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-[#FDF1E8] text-[#EB7215]">
               <Lock className="h-5 w-5" />
@@ -568,15 +633,15 @@ export function ChatWorkspacePage() {
         </aside>
       )}
 
-      {/* Center Chat Area */}
+      {/* Center AI Elements Workspace */}
       <div className="bm-answer-main flex flex-1 flex-col min-w-0">
-        {/* Top bar */}
-        <header className="bm-answer-header flex h-16 items-center justify-between border-b border-concrete bg-white px-3 sm:px-7 shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
+        {/* Minimal Translucent Top Bar */}
+        <header className="bm-answer-header flex h-14 items-center justify-between border-b border-[#E6EAEF] px-3 sm:px-6 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
               onClick={() => setMobileLeftOpen(true)}
-              className="lg:hidden rounded-lg border border-concrete p-1.5 text-navy"
+              className="lg:hidden rounded-lg border border-[#E2E8F0] bg-white p-1.5 text-navy hover:border-[#CBD5E1]"
               aria-label="Historique"
             >
               <Menu className="h-4 w-4" />
@@ -584,7 +649,7 @@ export function ChatWorkspacePage() {
             <button
               type="button"
               onClick={() => setLeftOpen((p) => !p)}
-              className="hidden lg:inline-flex rounded-lg border border-concrete p-1.5 text-navy/75 hover:text-navy"
+              className="hidden lg:inline-flex rounded-lg border border-transparent p-1.5 text-[#64748B] hover:bg-[#F1F5F9] hover:text-[#0F172A] cursor-pointer"
               aria-label="Afficher ou masquer l'historique"
             >
               {leftOpen ? (
@@ -593,46 +658,75 @@ export function ChatWorkspacePage() {
                 <PanelLeftOpen className="h-4 w-4" />
               )}
             </button>
-            <div className="min-w-0">
-              <div className="bm-eyebrow hidden sm:block">BATIMATCH / RECHERCHE</div>
-              <h1 className="truncate font-heading text-sm font-semibold text-navy">
+            <div className="min-w-0 flex items-center gap-2.5">
+              <h1 className="truncate font-heading text-[14px] font-semibold text-[#0F172A]">
                 {activeConv?.title ?? "Nouvelle recherche"}
               </h1>
+              {activeCity && (
+                <button
+                  type="button"
+                  onClick={() => setContextEditorOpen(true)}
+                  className="hidden sm:inline-flex items-center gap-1 rounded-full border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-0.5 text-[11px] font-medium text-[#475569] hover:border-[#EB7215]/50 hover:text-[#0F172A] cursor-pointer"
+                >
+                  {activeCity}
+                </button>
+              )}
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
+            {activeConv && (
+              <button
+                type="button"
+                onClick={() => setContextEditorOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-transparent px-2.5 py-1.5 text-xs font-medium text-[#475569] transition-colors hover:border-[#E2E8F0] hover:bg-white hover:text-[#0F172A] cursor-pointer"
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5 text-[#EB7215]" aria-hidden="true" />
+                <span className="hidden sm:inline">Besoins</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setMobileRightOpen(true)}
-              className="lg:hidden inline-flex items-center gap-1.5 rounded-lg border border-concrete px-2.5 py-1.5 text-xs font-medium text-navy"
+              className="lg:hidden inline-flex items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-xs font-medium text-navy"
             >
-              <BookOpenText className="h-4 w-4" /> Sources
+              <BookOpenText className="h-3.5 w-3.5 text-[#EB7215]" />
+              <span>Sources</span>
+              {totalSourceCount > 0 && (
+                <span className="rounded-full bg-[#FDF1E8] px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-[#C25E14]">
+                  {totalSourceCount}
+                </span>
+              )}
             </button>
             <button
               type="button"
               onClick={() => setRightOpen((p) => !p)}
-              className="hidden lg:inline-flex items-center gap-1.5 rounded-lg border border-concrete px-2.5 py-1.5 text-xs font-medium text-navy/80 hover:text-navy"
+              className="hidden lg:inline-flex items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-xs font-medium text-[#334155] transition-colors hover:border-[#CBD5E1] hover:text-[#0F172A] cursor-pointer"
             >
               {rightOpen ? (
-                <PanelRightClose className="h-4 w-4" />
+                <PanelRightClose className="h-3.5 w-3.5 text-[#64748B]" />
               ) : (
-                <PanelRightOpen className="h-4 w-4" />
+                <PanelRightOpen className="h-3.5 w-3.5 text-[#64748B]" />
               )}
-              Sources du catalogue
+              <span>Sources</span>
+              {totalSourceCount > 0 && (
+                <span className="rounded-full bg-[#FDF1E8] px-1.5 py-0.5 text-[10px] font-bold tabular-nums text-[#C25E14]">
+                  {totalSourceCount}
+                </span>
+              )}
             </button>
           </div>
         </header>
 
         <EmailVerificationBanner compact />
 
-        {/* Messages stream */}
-        <div className="bm-answer-scroll flex-1 overflow-y-auto px-4 py-7 sm:px-8">
-          <div className="mx-auto max-w-[850px] space-y-9">
+        {/* Conversation Stream (AI Elements Conversation) */}
+        <Conversation stickKey={stickKey}>
+          <ConversationContent>
             {convLoading && (
               <div className="space-y-4">
-                <Skeleton className="h-16 w-3/4 ml-auto" />
-                <Skeleton className="h-36 w-full" />
+                <Skeleton className="h-14 w-2/3 ml-auto rounded-2xl" />
+                <Skeleton className="h-32 w-full rounded-2xl" />
               </div>
             )}
 
@@ -646,80 +740,168 @@ export function ChatWorkspacePage() {
             )}
 
             {!convLoading && !convError && messages.length === 0 && !isStreaming && (
-              <div className="bm-empty-state">
-                <div className="bm-empty-mark" aria-hidden="true"><AiBotAvatar size={100} emotion="neutral" activity="idle" colors={["#EB7215", "#EB7215"]} label="Assistant BatiMatch" /></div>
-                <p className="bm-eyebrow">VOTRE CATALOGUE BTP, EN DIRECT</p>
-                <h2>Que cherchez-vous<br /><span>pour votre chantier&nbsp;?</span></h2>
-                <p className="bm-empty-intro">Décrivez un matériau, une quantité et une ville. BatiMatch recherche dans le catalogue fournisseur et cite les fiches utilisées.</p>
-                <div className="bm-suggestion-label">COMMENCER AVEC UNE QUESTION</div>
-                <div className="bm-suggestion-grid">
-                  {EMPTY_SUGGESTIONS.map((suggestion) => (
-                    <button key={suggestion} type="button" onClick={() => void handleSendText(suggestion)} className="bm-suggestion">
-                      <span>{suggestion}</span><ArrowUpRight className="h-4 w-4 shrink-0" aria-hidden="true" />
-                    </button>
-                  ))}
+              <ConversationEmptyState
+                icon={
+                  <BotAvatar
+                    type="flower"
+                    state="working"
+                    size={96}
+                    shading="plastic"
+                    color="#EB7215"
+                    aria-label="Assistant BatiMatch"
+                  />
+                }
+                eyebrow="Votre catalogue BTP, en direct"
+                title={
+                  <>
+                    Que cherchez-vous
+                    <br />
+                    <span className="text-[#64748B] font-medium">pour votre chantier&nbsp;?</span>
+                  </>
+                }
+                description="Décrivez un matériau, une quantité et une ville. BatiMatch recherche dans le catalogue fournisseur vérifié et cite chaque fiche utilisée."
+              >
+                <div className="bm-suggestion-label mb-3 text-left">
+                  COMMENCER AVEC UNE QUESTION
                 </div>
-              </div>
+                <Suggestions layout="grid">
+                  {EMPTY_SUGGESTIONS.map((suggestion) => (
+                    <Suggestion
+                      key={suggestion}
+                      suggestion={suggestion}
+                      onClick={(text) => void handleSendText(text)}
+                    />
+                  ))}
+                </Suggestions>
+              </ConversationEmptyState>
             )}
 
             {messages.map((msg) => {
               if (msg.role === "user") {
                 return (
-                  <div key={msg.id} className="bm-user-turn flex justify-end">
-                    <div className="flex items-start gap-2.5 max-w-[88%]">
-                      <div className="bm-user-message px-4 py-3 text-sm text-white whitespace-pre-wrap">
-                        {msg.content}
-                      </div>
-                      <div className="bm-user-avatar flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-navy">
-                        <User className="h-4 w-4" />
-                      </div>
-                    </div>
-                  </div>
+                  <Message key={msg.id} from="user">
+                    <MessageContent variant="user">{msg.content}</MessageContent>
+                  </Message>
                 );
               }
 
+              const msgSources = getSources(msg.structured_blocks);
+              const cleanedText = formatCleanChatText(msg.content);
+              const isCopied = copiedMessageId === msg.id;
+
               return (
-                <div key={msg.id} className="bm-assistant-turn flex items-start gap-4">
-                  <div className="bm-assistant-mark flex h-9 w-9 shrink-0 items-center justify-center text-orange">
-                    <AiBotAvatar size={28} emotion="neutral" activity="idle" colors={["#EB7215", "#EB7215"]} label="Assistant BatiMatch" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="bm-answer-label">RÉPONSE BATIMATCH</div>
-                    {msg.content && (
-                      <div className="bm-answer-prose text-[15px] leading-relaxed text-navy whitespace-pre-wrap">
-                        <CitationText text={formatCleanChatText(msg.content)} sources={getSources(msg.structured_blocks)} />
-                      </div>
+                <Message key={msg.id} from="assistant">
+                  <MessageAvatar className="border border-[#F2E5DA] bg-[#FFF8F3]">
+                    <BotAvatar
+                      type="flower"
+                      state="default"
+                      size={28}
+                      shading="plastic"
+                      color="#EB7215"
+                      aria-label="Assistant BatiMatch"
+                    />
+                  </MessageAvatar>
+                  <MessageContent variant="assistant">
+                    <div className="bm-answer-label">BATIMATCH AI</div>
+
+                    {cleanedText && (
+                      <MessageResponse>
+                        <CitationText text={cleanedText} sources={msgSources} />
+                      </MessageResponse>
                     )}
+
+                    {msgSources.length > 0 && (
+                      <Sources>
+                        <SourcesTrigger count={msgSources.length} />
+                        <SourcesContent>
+                          {msgSources.map((src) => (
+                            <Source
+                              key={`${src.number}-${src.supplier_id}-${src.product_id}`}
+                              href={src.url}
+                              number={src.number}
+                              title={src.title}
+                              supplierName={src.supplier_name}
+                              supplierCity={src.supplier_city}
+                              verified={src.supplier_verified}
+                              imageUrl={src.image_url}
+                            />
+                          ))}
+                        </SourcesContent>
+                      </Sources>
+                    )}
+
                     {renderBlocks(msg.structured_blocks)}
-                  </div>
-                </div>
+
+                    {cleanedText && (
+                      <MessageActions>
+                        <MessageAction
+                          label={isCopied ? "Copié" : "Copier la réponse"}
+                          onClick={() => void handleCopyMessage(msg.id, msg.content)}
+                        >
+                          {isCopied ? (
+                            <>
+                              <Check className="h-3.5 w-3.5 text-[#26865B]" aria-hidden="true" />
+                              <span className="text-[#26865B]">Copié</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Copier</span>
+                            </>
+                          )}
+                        </MessageAction>
+                        {msgSources.length > 0 && !rightOpen && (
+                          <MessageAction
+                            label="Ouvrir le panneau des sources"
+                            onClick={() => setRightOpen(true)}
+                          >
+                            <BookOpenText className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Panneau sources</span>
+                          </MessageAction>
+                        )}
+                      </MessageActions>
+                    )}
+                  </MessageContent>
+                </Message>
               );
             })}
 
             {isStreaming && (
-              <div className="bm-assistant-turn flex items-start gap-4">
-                <div className="bm-assistant-mark flex h-9 w-9 shrink-0 items-center justify-center text-orange">
+              <Message from="assistant">
+                <MessageAvatar className="border border-[#F2E5DA] bg-[#FFF8F3]">
                   <Orb state={orbStateForStatus(streamingStatus)} size={24} />
-                </div>
-                <div className="flex-1 min-w-0 space-y-2">
-                  {streamingStatus && (
-                    <div className="bm-stream-status text-xs font-medium text-navy/65" role="status" aria-live="polite">{streamingStatus}</div>
-                  )}
+                </MessageAvatar>
+                <MessageContent variant="assistant">
+                  <div className="bm-answer-label">BATIMATCH AI</div>
+                  <AgentStatus
+                    currentStatus={streamingStatus}
+                    completedSteps={completedStatuses}
+                  />
                   {streamingText && (
-                    <div className="bm-answer-prose text-[15px] leading-relaxed text-navy whitespace-pre-wrap">
-                      <CitationText text={formatCleanChatText(streamingText)} sources={liveSources} />
-                    </div>
+                    <MessageResponse>
+                      <CitationText
+                        text={formatCleanChatText(streamingText)}
+                        sources={liveSources}
+                      />
+                    </MessageResponse>
                   )}
                   {renderBlocks(streamingBlocks)}
-                </div>
-              </div>
+                </MessageContent>
+              </Message>
             )}
 
             {streamError && (
-              <div className="rounded-[12px] border border-error/35 bg-error/10 p-3.5 text-xs font-medium text-error">
-                {streamError}
+              <div className="flex items-center justify-between gap-3 rounded-[14px] border border-error/30 bg-error/8 px-4 py-3 text-xs font-medium text-error">
+                <span>{streamError}</span>
                 {!conversationId && (
-                  <Button size="sm" variant="outline" onClick={() => { setStreamError(null); void handleCreateNew(); }}>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setStreamError(null);
+                      void handleCreateNew();
+                    }}
+                  >
                     Réessayer
                   </Button>
                 )}
@@ -727,7 +909,7 @@ export function ChatWorkspacePage() {
             )}
 
             {createdRfq && (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[12px] border border-success/35 bg-success/10 p-4 text-xs text-navy">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-[14px] border border-success/35 bg-success/10 p-4 text-xs text-navy">
                 <div>
                   Demande de devis <strong>{createdRfq.reference}</strong> envoyée aux fournisseurs
                   sélectionnés.
@@ -747,44 +929,75 @@ export function ChatWorkspacePage() {
                 Envoi de votre demande de devis en cours...
               </div>
             )}
+          </ConversationContent>
 
-            <div ref={messagesEndRef} />
-          </div>
-        </div>
+          <ConversationScrollButton />
+        </Conversation>
 
-        {/* Fixed bottom composer */}
-        <div className="bm-composer-wrap px-4 py-4 sm:px-8 shrink-0">
-          <form onSubmit={handleFormSubmit} className="bm-composer flex items-end gap-2">
-            <Textarea
-              ref={composerTextareaRef}
-              rows={1}
+        {/* Compact Single-Bar AI Elements Prompt Composer */}
+        <div className="bm-composer-wrap px-4 pb-4 pt-2 sm:px-8 shrink-0">
+          {selectedSupplierIds.length > 0 && (
+            <PromptInputToolbar>
+              <div className="inline-flex items-center gap-1.5 rounded-full border border-[#EB7215]/30 bg-[#FDF1E8] pl-3 pr-1.5 py-1 text-xs font-medium text-[#A7510F]">
+                <span>
+                  {selectedSupplierIds.length}{" "}
+                  {selectedSupplierIds.length === 1
+                    ? "fournisseur sélectionné"
+                    : "fournisseurs sélectionnés"}
+                </span>
+                {selectedSupplierIds.length >= 2 && (
+                  <button
+                    type="button"
+                    onClick={() => void handleSendText("Compare les fournisseurs sélectionnés.")}
+                    disabled={isStreaming}
+                    className="rounded-full border border-[#EB7215]/30 bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#A7510F] hover:border-[#EB7215] disabled:opacity-50 cursor-pointer"
+                  >
+                    Comparer
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() =>
+                    void handleSendText(
+                      "Prépare une demande de devis (RFQ) pour les fournisseurs sélectionnés.",
+                    )
+                  }
+                  disabled={isStreaming}
+                  className="rounded-full bg-[#EB7215] px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-[#D66813] disabled:opacity-50 cursor-pointer"
+                >
+                  Devis
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedSupplierIds([])}
+                  aria-label="Effacer la sélection"
+                  className="rounded-full p-0.5 text-[#A7510F]/70 hover:text-[#A7510F] cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </PromptInputToolbar>
+          )}
+          <PromptInput onSubmit={handleFormSubmit}>
+            <PromptInputTextarea
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              onKeyDown={handleKeyDown}
+              onSubmitShortcut={() => void handleSendText(input)}
               placeholder="Posez une question sur les produits, les prix ou les fournisseurs…"
-              className="bm-composer-input flex-1 max-h-[200px] resize-none text-sm text-navy placeholder:text-navy/45 focus:outline-none"
             />
-            <Button
-              type="submit"
-              variant="primary"
-              size="md"
-              className="bm-prompt-button"
-              disabled={!input.trim() || isStreaming}
-              aria-label="Envoyer"
-            >
-              <Send className="h-5 w-5" />
-            </Button>
-          </form>
+            <PromptInputSubmit
+              status={promptStatus}
+              onStop={handleStopStream}
+              disabled={!input.trim()}
+            />
+          </PromptInput>
         </div>
       </div>
 
-      {/* Desktop catalogue sources */}
+      {/* Desktop Catalogue Sources Panel */}
       {rightOpen && (
         <aside className="hidden lg:block shrink-0">
-          <CatalogueSourcesPanel
-            groups={sourceGroups}
-            onClose={() => setRightOpen(false)}
-          />
+          <CatalogueSourcesPanel groups={sourceGroups} onClose={() => setRightOpen(false)} />
         </aside>
       )}
 
@@ -813,7 +1026,7 @@ export function ChatWorkspacePage() {
         </div>
       )}
 
-      {/* Mobile catalogue sources */}
+      {/* Mobile Catalogue Sources Drawer */}
       {mobileRightOpen && (
         <div className="fixed inset-0 z-50 flex justify-end lg:hidden">
           <div
@@ -821,19 +1034,28 @@ export function ChatWorkspacePage() {
             onClick={() => setMobileRightOpen(false)}
           />
           <div className="relative z-10 h-full">
-            <CatalogueSourcesPanel groups={sourceGroups} onClose={() => setMobileRightOpen(false)} />
+            <CatalogueSourcesPanel
+              groups={sourceGroups}
+              onClose={() => setMobileRightOpen(false)}
+            />
           </div>
         </div>
       )}
 
-      {/* Needs editor, opened only from an answer or RFQ review. */}
+      {/* Needs Editor Drawer */}
       {contextEditorOpen && activeConv && (
         <div className="fixed inset-0 z-50 flex justify-end">
-          <div className="fixed inset-0 bg-navy/40" onClick={() => setContextEditorOpen(false)} />
+          <div
+            className="fixed inset-0 bg-navy/40"
+            onClick={() => setContextEditorOpen(false)}
+          />
           <div className="relative z-10 h-full">
             <ContextPanel
               context={activeConv.context_jsonb || {}}
-              onSave={async (updated) => { await handleSaveContext(updated); setContextEditorOpen(false); }}
+              onSave={async (updated) => {
+                await handleSaveContext(updated);
+                setContextEditorOpen(false);
+              }}
               onClose={() => setContextEditorOpen(false)}
             />
           </div>

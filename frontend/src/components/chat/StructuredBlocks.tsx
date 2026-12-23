@@ -16,6 +16,7 @@ import type {
   RFQDraftData,
   StructuredBlock,
 } from "@/types/chat";
+import { Suggestion, Suggestions } from "@/components/ai-elements/suggestion";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Card, CardContent, CardHeader } from "@/components/ui/Card";
@@ -125,21 +126,19 @@ export function StructuredBlocksList({
           return (
             <div
               key={index}
-              className="rounded-[12px] border border-concrete bg-offwhite p-3.5 space-y-2.5"
+              className="rounded-[14px] border border-[#E6EAEF] bg-[#FAFBFB] p-3.5 space-y-2.5"
             >
               <div className="text-xs font-semibold text-navy">{block.data.question}</div>
-              <div className="flex flex-wrap gap-2">
+              <Suggestions layout="pills">
                 {block.data.options.map((opt) => (
-                  <button
+                  <Suggestion
                     key={opt}
-                    type="button"
-                    onClick={() => onSelectFollowUp(opt)}
-                    className="rounded-full border border-concrete bg-white px-3 py-1.5 text-xs font-medium text-navy transition-colors hover:border-orange hover:text-orange cursor-pointer"
-                  >
-                    {opt}
-                  </button>
+                    variant="pill"
+                    suggestion={opt}
+                    onClick={onSelectFollowUp}
+                  />
                 ))}
-              </div>
+              </Suggestions>
             </div>
           );
         }
