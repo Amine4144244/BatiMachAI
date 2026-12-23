@@ -148,6 +148,7 @@ export function ChatWorkspacePage() {
     queryKey: ["conversations"],
     queryFn: () => apiFetch<ConversationSummary[]>("/api/conversations"),
     enabled: Boolean(user && user.email_verified),
+    staleTime: 30_000,
   });
 
   // Redirect /app/chat without ID to the latest conversation or create one once.
@@ -183,7 +184,17 @@ export function ChatWorkspacePage() {
           body: JSON.stringify({}),
         });
         lastCreatedConversationRef.current = created.id;
-        await queryClient.invalidateQueries({ queryKey: ["conversations"] });
+        queryClient.setQueryData(["conversation", created.id], created);
+        queryClient.setQueryData<ConversationSummary[]>(["conversations"], (prev = []) => [
+          {
+            id: created.id,
+            title: created.title,
+            is_archived: created.is_archived,
+            created_at: created.created_at,
+            updated_at: created.updated_at,
+          },
+          ...prev.filter((c) => c.id !== created.id),
+        ]);
         navigate(`/app/chat/${created.id}`, { replace: true });
       } catch (err) {
         creatingConversationRef.current = false;
@@ -210,6 +221,7 @@ export function ChatWorkspacePage() {
     queryKey: ["conversation", conversationId],
     queryFn: () => apiFetch<ConversationDetail>(`/api/conversations/${conversationId}`),
     enabled: Boolean(user && user.email_verified && conversationId),
+    staleTime: 30_000,
     refetchOnWindowFocus: () => !activeStreamRef.current,
   });
 
@@ -384,6 +396,16 @@ export function ChatWorkspacePage() {
 
   const handleCreateNew = async () => {
     if (creatingConversationRef.current) return;
+    if (
+      activeConv &&
+      activeConv.messages.length === 0 &&
+      !isStreaming &&
+      !pendingUserMessage
+    ) {
+      setSelectedSupplierIds([]);
+      setStreamError(null);
+      return;
+    }
     if (lastCreatedConversationRef.current) {
       navigate(`/app/chat/${lastCreatedConversationRef.current}`, { replace: true });
       return;
@@ -396,7 +418,17 @@ export function ChatWorkspacePage() {
         body: JSON.stringify({}),
       });
       lastCreatedConversationRef.current = created.id;
-      await queryClient.invalidateQueries({ queryKey: ["conversations"] });
+      queryClient.setQueryData(["conversation", created.id], created);
+      queryClient.setQueryData<ConversationSummary[]>(["conversations"], (prev = []) => [
+        {
+          id: created.id,
+          title: created.title,
+          is_archived: created.is_archived,
+          created_at: created.created_at,
+          updated_at: created.updated_at,
+        },
+        ...prev.filter((c) => c.id !== created.id),
+      ]);
       setSelectedSupplierIds([]);
       navigate(`/app/chat/${created.id}`, { replace: true });
     } finally {
@@ -554,8 +586,25 @@ export function ChatWorkspacePage() {
   const totalSourceCount = sourceGroups.reduce((acc, g) => acc + g.items.length, 0);
   const activeCity = activeConv?.context_jsonb?.city?.trim() || "";
   const stickKey = `${messages.length}-${streamingStatus ?? ""}-${streamingText.length}-${streamingBlocks.length}`;
+  const isResolvingRoute = Boolean(user && user.email_verified) && !conversationId && !streamError;
+  const isConversationLoading =
+    authLoading ||
+    isResolvingRoute ||
+    convLoading ||
+    (Boolean(conversationId) && !activeConv && !convError);
 
-  if (!authLoading && !user) {
+  if (authLoading) {
+    return (
+      <div className="bm-answer-engine flex h-screen items-center justify-center">
+        <div className="flex flex-col items-center gap-3 text-xs text-[#64748B]">
+          <div className="h-8 w-8 rounded-full border-2 border-[#E6EAEF] border-t-[#EB7215] animate-spin" />
+          <span>Chargement de votre espace BatiMatch…</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (!user) {
     return (
       <div className="min-h-screen bg-offwhite flex items-center justify-center px-4">
         <div className="w-full max-w-md rounded-[16px] border border-concrete bg-white p-7 text-center space-y-4 shadow-xs">
@@ -586,7 +635,7 @@ export function ChatWorkspacePage() {
     );
   }
 
-  if (!authLoading && user && !user.email_verified) {
+  if (user && !user.email_verified) {
     return (
       <div className="min-h-screen bg-offwhite flex items-center justify-center px-4">
         <div className="w-full max-w-md rounded-[16px] border border-concrete bg-white p-7 space-y-4 shadow-xs">
@@ -629,6 +678,7 @@ export function ChatWorkspacePage() {
             onArchive={(id) => void handleArchive(id)}
             onDelete={(id) => void handleDelete(id)}
             isCreating={isCreating}
+            isLoading={conversationsLoading}
           />
         </aside>
       )}
@@ -660,7 +710,9 @@ export function ChatWorkspacePage() {
             </button>
             <div className="min-w-0 flex items-center gap-2.5">
               <h1 className="truncate font-heading text-[14px] font-semibold text-[#0F172A]">
-                {activeConv?.title ?? "Nouvelle recherche"}
+                {activeConv?.title ??
+                  conversations.find((c) => c.id === conversationId)?.title ??
+                  (isConversationLoading ? "Chargement…" : "Nouvelle recherche")}
               </h1>
               {activeCity && (
                 <button
@@ -723,14 +775,22 @@ export function ChatWorkspacePage() {
         {/* Conversation Stream (AI Elements Conversation) */}
         <Conversation stickKey={stickKey}>
           <ConversationContent>
-            {convLoading && (
-              <div className="space-y-4">
-                <Skeleton className="h-14 w-2/3 ml-auto rounded-2xl" />
-                <Skeleton className="h-32 w-full rounded-2xl" />
+            {isConversationLoading && (
+              <div className="space-y-5 pt-2" aria-label="Chargement de la conversation">
+                <Skeleton className="h-11 w-2/5 ml-auto rounded-2xl" />
+                <div className="flex items-start gap-3.5">
+                  <Skeleton className="h-9 w-9 shrink-0 rounded-full" />
+                  <div className="flex-1 space-y-2.5">
+                    <Skeleton className="h-3.5 w-24 rounded" />
+                    <Skeleton className="h-4 w-full rounded" />
+                    <Skeleton className="h-4 w-5/6 rounded" />
+                    <Skeleton className="h-24 w-full rounded-xl mt-2" />
+                  </div>
+                </div>
               </div>
             )}
 
-            {convError && (
+            {!isConversationLoading && convError && (
               <ErrorState
                 message={
                   convErrObj instanceof Error ? convErrObj.message : "Conversation introuvable."
@@ -739,7 +799,7 @@ export function ChatWorkspacePage() {
               />
             )}
 
-            {!convLoading && !convError && messages.length === 0 && !isStreaming && (
+            {!isConversationLoading && !convError && activeConv && messages.length === 0 && !isStreaming && (
               <ConversationEmptyState
                 icon={
                   <BotAvatar
@@ -1021,6 +1081,7 @@ export function ChatWorkspacePage() {
               onDelete={(id) => void handleDelete(id)}
               onCloseMobile={() => setMobileLeftOpen(false)}
               isCreating={isCreating}
+              isLoading={conversationsLoading}
             />
           </div>
         </div>

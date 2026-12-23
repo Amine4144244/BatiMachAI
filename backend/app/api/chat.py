@@ -142,29 +142,32 @@ def create_conversation(
         context_jsonb={"initial_query": initial_text} if initial_text else {},
     )
     db.add(conv)
-    db.flush()
+    initial_msg: Message | None = None
 
     if initial_text:
-        db.add(
-            Message(
-                conversation_id=conv.id,
-                role="user",
-                content=initial_text,
-                structured_blocks=[],
-            )
+        db.flush()
+        initial_msg = Message(
+            conversation_id=conv.id,
+            role="user",
+            content=initial_text,
+            structured_blocks=[],
         )
+        db.add(initial_msg)
 
-    db.commit()
-    db.refresh(conv)
-    return ConversationDetailResponse(
+    # Flush once so PostgreSQL RETURNING populates defaults/timestamps, build the
+    # response before commit() expires attributes, and avoid extra refresh/lazy SELECTs.
+    db.flush()
+    response = ConversationDetailResponse(
         id=conv.id,
         title=conv.title,
         is_archived=conv.is_archived,
         context_jsonb=conv.context_jsonb,
         created_at=conv.created_at,
         updated_at=conv.updated_at,
-        messages=_message_responses_with_source_details(db, conv.messages),
+        messages=[MessageResponse.model_validate(initial_msg)] if initial_msg else [],
     )
+    db.commit()
+    return response
 
 
 @router.get("/{conversation_id}", response_model=ConversationDetailResponse)

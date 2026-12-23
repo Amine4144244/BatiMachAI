@@ -58,6 +58,7 @@ interface SidebarProps {
   onDelete: (id: string) => void;
   onCloseMobile?: () => void;
   isCreating?: boolean;
+  isLoading?: boolean;
 }
 
 export function ConversationSidebar({
@@ -69,6 +70,7 @@ export function ConversationSidebar({
   onDelete,
   onCloseMobile,
   isCreating = false,
+  isLoading = false,
 }: SidebarProps) {
   const { user, logout } = useAuth();
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -160,7 +162,14 @@ export function ConversationSidebar({
 
   const list = (
     <ScrollArea className="flex-1 px-2.5 py-1">
-      {filtered.length === 0 ? (
+      {isLoading && conversations.length === 0 ? (
+        <div className="space-y-2 px-1.5 py-2" aria-label="Chargement des conversations">
+          <div className="h-3 w-20 rounded bg-[#E6EAEF] animate-pulse" />
+          <div className="h-8 w-full rounded-[9px] bg-[#ECEFF3] animate-pulse" />
+          <div className="h-8 w-11/12 rounded-[9px] bg-[#ECEFF3] animate-pulse" />
+          <div className="h-8 w-4/5 rounded-[9px] bg-[#ECEFF3] animate-pulse" />
+        </div>
+      ) : filtered.length === 0 ? (
         <div className="px-2.5 py-6 text-center text-xs text-[#94A3B8]">
           {searchQuery ? "Aucune conversation correspondante." : "Vos recherches apparaîtront ici."}
         </div>
