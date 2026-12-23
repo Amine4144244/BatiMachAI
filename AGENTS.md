@@ -20,6 +20,20 @@ Keep this file concise and current. Inspect relevant code before changing behavi
 - Chat workspace composer redesigned to a clean two-part shadcn-style layout: auto-resizing `Textarea` (shadcn) plus a single circular `bm-prompt-button` with an arrow (`Send` icon). File attachment button removed; prompt send button is now `variant="primary" size="md"`, 44×44px, 12px border-radius. Composer uses `flex items-end gap-2`, border-radius `16px`, with orange focus ring. Auto-resize driven by `composerTextareaRef` reacting to `input` changes. `tsc -b` and `vite build` pass cleanly.
 - Supplier profile comments: verified-email buyers leave rated comments (1–5 stars) on a public supplier profile via `GET/POST /api/public/suppliers/{slug}/comments`; backed by a `supplier_comments` table (migration `f4d9e2c1b7a3_supplier_comments.py`) and a `Supplier.comments` relationship. Rendered in a "Commentaires & avis" section below "Informations pratiques"/"Assistance fournisseur" with a thin card border and padding. Phone number added to the "Informations pratiques" contact list.
 
+### Backend Scalability (5 steps)
+1. Async AI agent: `app/agent/orchestrator.py` + `app/api/chat.py` (AsyncOpenAI, async generator, streamed status/answer events).
+2. Redis sliding-window rate limiter with in-memory fallback: `app/core/rate_limit.py` + `redis_url` field in config.py.
+3. DB connection pool tuning: `app/core/database.py` (pool_pre_ping on pooled path, pool_timeout=30 on direct path).
+4. Redis cache: `app/core/cache.py` + caching in `app/api/public.py` (list_categories/get_public_meta) + main.py lifespan init_cache.
+5. RQ distributed task queue: `app/jobs.py` (verification email + model generation jobs) + `run_worker.py` worker entry point + `app/api/auth.py` integration (enqueue with sync/BackgroundTasks fallback).
+
+### Frontend: Moroccan Cities
+- New `frontend/src/types/moroccan-cities.ts`: `MOROCCAN_CITIES` constant with 33 Moroccan cities sorted alphabetically in French.
+- `frontend/src/pages/public/SuppliersPage.tsx`: city filter dropdown now shows "Toutes les villes" → 33 Moroccan cities → API-sourced cities.
+- `frontend/src/pages/public/MaterialsPage.tsx`: same city dropdown pattern as SuppliersPage.
+- `frontend/src/pages/supplier/SupplierProfilePage.tsx`: main "Ville *" field replaced free-text `<Input>` with `<Select>` dropdown of all 33 Moroccan cities (disabled empty option "Sélectionner une ville").
+- TypeScript compiles cleanly (`npx tsc --noEmit --project tsconfig.json` → zero errors).
+
 ## Current Decisions
 
 - Never invent suppliers, prices, stock, delivery times, or testimonials. Show `Prix sur demande` for unconfirmed prices. RFQ submission requires explicit buyer confirmation.
@@ -31,6 +45,13 @@ Keep this file concise and current. Inspect relevant code before changing behavi
 - Tests use local PostgreSQL and console email via `backend/tests/conftest.py`; never point tests at Neon or send live email. Apply local migrations first. A known older auth test uses a token shorter than its schema minimum and may fail 422 versus 403.
 - `get_settings()` caches environment config; restart Uvicorn after `.env` changes. If local API database access times out, start Postgres with `docker compose up -d postgres`. Mapbox telemetry blocked by a browser extension is separate from map/model loading.
 - Windows PowerShell 5.1 does not support `&&`; use separate commands.
+
+## Environment Notes
+
+- Local PostgreSQL may not be running in this dev environment (no Docker daemon, port 5432 times out). Backend migrations/tests cannot be executed live here — verify via `py_compile`/`alembic --sql` instead.
+- Backend venv Python: `C:/Project/BatiMatch/backend/.venv/Scripts/python.exe`.
+- RQ worker: `.venv\Scripts\python.exe run_worker.py` (requires Redis server on localhost:6379 and `REDIS_URL=redis://localhost:6379/0` in .env).
+- Mapbox telemetry blocked by browser extension (`ERR_BLOCKED_BY_CLIENT`) is separate from map/model loading.
 
 ## Common Commands
 

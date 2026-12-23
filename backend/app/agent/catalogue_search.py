@@ -38,7 +38,8 @@ def embed_texts(texts: list[str], input_type: str) -> list[list[float]]:
     settings = get_settings()
     if not settings.llm_api_key:
         raise RuntimeError("LLM_API_KEY is required for catalogue embeddings")
-    client = OpenAI(base_url=settings.llm_base_url, api_key=settings.llm_api_key, timeout=30.0)
+    timeout = 8.0 if input_type == "query" else 30.0
+    client = OpenAI(base_url=settings.llm_base_url, api_key=settings.llm_api_key, timeout=timeout, max_retries=0)
     result = client.embeddings.create(
         model=settings.embedding_model,
         input=texts,

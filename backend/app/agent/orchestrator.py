@@ -9,7 +9,7 @@ import time
 from collections.abc import AsyncGenerator, Generator
 from typing import Any
 
-from openai import APIStatusError, AsyncOpenAI, OpenAI
+from openai import APIConnectionError, APIStatusError, APITimeoutError, AsyncOpenAI, OpenAI
 from sqlalchemy.orm import Session
 
 from app.agent.tools import (
@@ -84,36 +84,55 @@ def _select_chat_model(history_messages: list[dict[str, str]]) -> str:
     return settings.llm_model
 
 
+def _model_extra_kwargs(model: str) -> dict[str, Any]:
+    """Disable hidden reasoning blocks on NVIDIA Nemotron 3.5 models for fast, direct answers."""
+    settings = get_settings()
+    if "integrate.api.nvidia.com" in settings.llm_base_url and (
+        model == settings.llm_fast_model or model.startswith("nvidia/nemotron-3.5-")
+    ):
+        return {"extra_body": {"chat_template_kwargs": {"enable_thinking": False}}}
+    return {}
+
+
+def _should_fallback_to_primary(model: str, exc: Exception) -> bool:
+    settings = get_settings()
+    if not settings.llm_fast_model or model != settings.llm_fast_model or model == settings.llm_model:
+        return False
+    if isinstance(exc, (APITimeoutError, APIConnectionError)):
+        return True
+    if isinstance(exc, APIStatusError):
+        return exc.status_code in (400, 404, 410, 422) or exc.status_code >= 500
+    return False
+
+
 def _create_chat_completion(client: OpenAI, model: str, *, stream: bool, **kwargs: Any):
     settings = get_settings()
-    fast_kwargs = (
-        {"extra_body": {"chat_template_kwargs": {"enable_thinking": False}}}
-        if model == settings.llm_fast_model else {}
-    )
+    extra_kwargs = _model_extra_kwargs(model)
+    timeout = 20.0 if settings.llm_fast_model and model == settings.llm_fast_model and model != settings.llm_model else 45.0
     try:
-        return client.chat.completions.create(model=model, stream=stream, **fast_kwargs, **kwargs), model
-    except APIStatusError as exc:
-        if model != settings.llm_fast_model or exc.status_code not in (400, 404, 410, 422):
+        return client.chat.completions.create(model=model, stream=stream, timeout=timeout, **extra_kwargs, **kwargs), model
+    except (APITimeoutError, APIConnectionError, APIStatusError) as exc:
+        if not _should_fallback_to_primary(model, exc):
             raise
-        log.warning("Fast chat model unavailable (%s); using primary model", exc.status_code)
-        return client.chat.completions.create(model=settings.llm_model, stream=stream, **kwargs), settings.llm_model
+        log.warning("Fast chat model failed (%s); using primary model %s", type(exc).__name__, settings.llm_model)
+        primary_extra = _model_extra_kwargs(settings.llm_model)
+        return client.chat.completions.create(model=settings.llm_model, stream=stream, timeout=45.0, **primary_extra, **kwargs), settings.llm_model
 
 
 async def _create_chat_completion_async(client: AsyncOpenAI, model: str, *, stream: bool, **kwargs: Any):
     """Non-blocking LLM completion for the FastAPI async endpoint."""
     settings = get_settings()
-    fast_kwargs = (
-        {"extra_body": {"chat_template_kwargs": {"enable_thinking": False}}}
-        if model == settings.llm_fast_model else {}
-    )
+    extra_kwargs = _model_extra_kwargs(model)
+    timeout = 20.0 if settings.llm_fast_model and model == settings.llm_fast_model and model != settings.llm_model else 45.0
     try:
-        resp = await client.chat.completions.create(model=model, stream=stream, **fast_kwargs, **kwargs)
+        resp = await client.chat.completions.create(model=model, stream=stream, timeout=timeout, **extra_kwargs, **kwargs)
         return resp, model
-    except APIStatusError as exc:
-        if model != settings.llm_fast_model or exc.status_code not in (400, 404, 410, 422):
+    except (APITimeoutError, APIConnectionError, APIStatusError) as exc:
+        if not _should_fallback_to_primary(model, exc):
             raise
-        log.warning("Fast chat model unavailable (%s); using primary model", exc.status_code)
-        resp = await client.chat.completions.create(model=settings.llm_model, stream=stream, **kwargs)
+        log.warning("Fast chat model failed (%s); using primary model %s", type(exc).__name__, settings.llm_model)
+        primary_extra = _model_extra_kwargs(settings.llm_model)
+        resp = await client.chat.completions.create(model=settings.llm_model, stream=stream, timeout=45.0, **primary_extra, **kwargs)
         return resp, settings.llm_model
 
 TOOL_DEFINITIONS = [
@@ -314,7 +333,7 @@ def get_llm_client() -> OpenAI:
     if not settings.llm_api_key:
         raise RuntimeError("Clé API NVIDIA Build (LLM_API_KEY) non configurée.")
     return OpenAI(base_url=settings.llm_base_url, api_key=settings.llm_api_key,
-                  timeout=120.0, max_retries=0)
+                  timeout=45.0, max_retries=0)
 
 
 def get_async_llm_client() -> AsyncOpenAI:
@@ -323,7 +342,7 @@ def get_async_llm_client() -> AsyncOpenAI:
     if not settings.llm_api_key:
         raise RuntimeError("Clé API NVIDIA Build (LLM_API_KEY) non configurée.")
     return AsyncOpenAI(base_url=settings.llm_base_url, api_key=settings.llm_api_key,
-                       timeout=120.0, max_retries=0)
+                       timeout=45.0, max_retries=0)
 
 
 async def run_agent_turn(
@@ -336,7 +355,33 @@ async def run_agent_turn(
 ) -> AsyncGenerator[dict[str, Any], tuple[str, list[dict[str, Any]], dict[str, Any]]]:
     """Run tool-calling loop, yield SSE events, and return final text, blocks, and updated context."""
     settings = get_settings()
+    owns_client = llm_client is None
     client = llm_client or get_async_llm_client()
+    try:
+        async for event in _run_agent_turn_with_client(
+            db=db,
+            conversation=conversation,
+            history_messages=history_messages,
+            current_user=current_user,
+            selected_supplier_ids=selected_supplier_ids,
+            client=client,
+            settings=settings,
+        ):
+            yield event
+    finally:
+        if owns_client and hasattr(client, "close"):
+            await client.close()
+
+
+async def _run_agent_turn_with_client(
+    db: Session,
+    conversation: Conversation,
+    history_messages: list[dict[str, str]],
+    current_user: User | None,
+    selected_supplier_ids: list[str] | None,
+    client: AsyncOpenAI,
+    settings: Any,
+) -> AsyncGenerator[dict[str, Any], None]:
     model = _select_chat_model(history_messages)
     log.info("Chat turn using model %s", model)
     latest_user_text = next((m["content"] for m in reversed(history_messages) if m["role"] == "user"), "")
@@ -509,6 +554,15 @@ async def run_agent_turn(
         final_text = "Aucun fournisseur ou produit correspondant n’a été trouvé dans le catalogue. Je ne peux donc pas confirmer de prix, de stock ou de disponibilité pour cette demande."
 
     if not final_text:
+        if source_numbers:
+            allowed = ", ".join(f"[{n}]" for n in sorted(source_numbers))
+            messages.append({
+                "role": "system",
+                "content": (
+                    f"Rappel obligatoire : cite les sources exactes ({allowed}) directement dans tes phrases "
+                    "après chaque mention de fournisseur ou produit. N'invente aucun autre numéro."
+                ),
+            })
         yield {"event": "status", "data": {"label": "Rédaction de la réponse..."}}
         started_at = time.perf_counter()
         resp, model = await _create_chat_completion_async(

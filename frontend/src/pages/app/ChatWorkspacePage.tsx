@@ -93,6 +93,11 @@ export function ChatWorkspacePage() {
   const [streamingStatus, setStreamingStatus] = useState<string | null>(null);
   const [streamingText, setStreamingText] = useState("");
   const [streamingBlocks, setStreamingBlocks] = useState<StructuredBlock[]>([]);
+  const [pendingUserMessage, setPendingUserMessage] = useState<{
+    conversationId: string;
+    baseCount: number;
+    message: ChatMessage;
+  } | null>(null);
   const [streamError, setStreamError] = useState<string | null>(null);
   const [pendingDraft, setPendingDraft] = useState<RFQDraftData | null>(null);
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -182,11 +187,12 @@ export function ChatWorkspacePage() {
     queryKey: ["conversation", conversationId],
     queryFn: () => apiFetch<ConversationDetail>(`/api/conversations/${conversationId}`),
     enabled: Boolean(user && user.email_verified && conversationId),
+    refetchOnWindowFocus: () => !activeStreamRef.current,
   });
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [activeConv?.messages.length, streamingText, streamingBlocks.length]);
+  }, [activeConv?.messages.length, pendingUserMessage?.message.id, streamingText, streamingBlocks.length]);
 
   const streamAgentTurn = useCallback(
     async (opts: { content?: string; triggerPending?: boolean; supplierIds?: string[]; requestId?: string }) => {
@@ -270,6 +276,7 @@ export function ChatWorkspacePage() {
         setStreamingText("");
         setStreamingBlocks([]);
         await queryClient.invalidateQueries({ queryKey: ["conversation", conversationId] });
+        setPendingUserMessage(null);
         await queryClient.invalidateQueries({ queryKey: ["conversations"] });
       }
     },
@@ -294,17 +301,18 @@ export function ChatWorkspacePage() {
     const trimmed = text.trim();
     if (!trimmed || !conversationId || streamingStatus || activeStreamRef.current) return;
 
-    // Optimistic local user message display
-    queryClient.setQueryData<ConversationDetail>(["conversation", conversationId], (old) => {
-      if (!old) return old;
-      const optimistic: ChatMessage = {
+    // Keep the submitted user prompt in local state while streaming so a background
+    // conversation refetch cannot overwrite it before the backend commits the turn.
+    setPendingUserMessage({
+      conversationId,
+      baseCount: activeConv?.messages.length ?? 0,
+      message: {
         id: `temp-${Date.now()}`,
         role: "user",
         content: trimmed,
         structured_blocks: [],
         created_at: new Date().toISOString(),
-      };
-      return { ...old, messages: [...old.messages, optimistic] };
+      },
     });
 
     setInput("");
@@ -465,7 +473,14 @@ export function ChatWorkspacePage() {
   );
 
   const isStreaming = Boolean(streamingStatus || streamingText || streamingBlocks.length > 0);
-  const messages = activeConv?.messages ?? [];
+  const persistedMessages = activeConv?.messages ?? [];
+  const shouldShowPendingUser =
+    pendingUserMessage !== null &&
+    pendingUserMessage.conversationId === conversationId &&
+    persistedMessages.length <= pendingUserMessage.baseCount;
+  const messages = shouldShowPendingUser
+    ? [...persistedMessages, pendingUserMessage.message]
+    : persistedMessages;
   const sourceGroups: SourceGroup[] = messages
     .filter((message) => message.role === "assistant")
     .map((message, index) => ({ id: message.id, label: `Réponse ${index + 1}`, items: getSources(message.structured_blocks) }))
@@ -754,7 +769,7 @@ export function ChatWorkspacePage() {
               variant="primary"
               size="md"
               className="bm-prompt-button"
-              disabled={!input.trim() || Boolean(streamingStatus)}
+              disabled={!input.trim() || isStreaming}
               aria-label="Envoyer"
             >
               <Send className="h-5 w-5" />
