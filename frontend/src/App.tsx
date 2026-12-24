@@ -58,6 +58,11 @@ const SupplierQuotationsPage = lazy(() =>
     default: m.SupplierQuotationsPage,
   })),
 );
+const SupplierReturnsPage = lazy(() =>
+  import("@/pages/supplier/SupplierReturnsPage").then((m) => ({
+    default: m.SupplierReturnsPage,
+  })),
+);
 const SupplierAnalyticsPage = lazy(() =>
   import("@/pages/supplier/SupplierAnalyticsPage").then((m) => ({
     default: m.SupplierAnalyticsPage,
@@ -130,6 +135,7 @@ export function App() {
             <Route path="/supplier/requests" element={<SupplierRequestsPage />} />
             <Route path="/supplier/requests/:rfqId" element={<SupplierRequestDetailPage />} />
             <Route path="/supplier/quotations" element={<SupplierQuotationsPage />} />
+            <Route path="/supplier/returns" element={<SupplierReturnsPage />} />
             <Route path="/supplier/analytics" element={<SupplierAnalyticsPage />} />
           </Route>
           <Route element={<RequireRole roles={["admin"]} />}>

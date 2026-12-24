@@ -20,6 +20,7 @@ from app.models.catalogue import (
 )
 from app.models.identity import User
 from app.models.procurement import Quotation, RFQ
+from app.schemas.commercial import format_commercial_terms_text
 
 
 def _source_images(db: Session, products: list[Product]) -> dict[str, str]:
@@ -276,6 +277,7 @@ def search_suppliers_tool(
             "supplier_type": sup.supplier_type,
             "is_verified": sup.verification_status == VerificationStatus.VERIFIED,
             "delivery_cities": [z.city for z in delivery_zones],
+            "commercial_terms_summary": format_commercial_terms_text(sup.commercial_terms),
             "match_reasons": reasons,
             "matching_products": serialized_prods,
         }
@@ -385,6 +387,7 @@ def get_supplier_details_tool(
         "is_verified": sup.verification_status == VerificationStatus.VERIFIED,
         "payment_terms": sup.payment_terms,
         "business_hours": sup.business_hours,
+        "commercial_terms_summary": format_commercial_terms_text(sup.commercial_terms),
         "delivery_zones": [
             {
                 "city": z.city,
@@ -494,6 +497,7 @@ def compare_suppliers_tool(
                     if city_zone and city_zone.estimated_delay_days
                     else ("Oui" if city_zone else ", ".join(z.city for z in zones[:3]) or "À confirmer")
                 ),
+                "commercial_terms_summary": format_commercial_terms_text(sup.commercial_terms) or "Non renseignées",
             }
         )
 

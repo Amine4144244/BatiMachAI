@@ -1,7 +1,16 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileText, ImagePlus, Plus, Save, Trash2, Upload, X } from "lucide-react";
+import { FileText, ImagePlus, Plus, RotateCcw, Save, Trash2, Upload, X } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { MOROCCAN_CITIES } from "@/types/moroccan-cities";
+import {
+  DELIVERY_CONDITION_OPTIONS,
+  EMPTY_COMMERCIAL_TERMS,
+  RETURN_CONDITION_OPTIONS,
+  RETURN_POLICY_OPTIONS,
+  RETURN_WINDOW_OPTIONS,
+  type CommercialTerms,
+  type ReturnPolicyType,
+} from "@/types/commercial";
 import { SupplierLayout } from "@/components/layout/SupplierLayout";
 import { SupplierLocationCard } from "@/components/supplier/SupplierLocationCard";
 import { BuildingPhotosCard } from "@/components/supplier/BuildingPhotosCard";
@@ -40,6 +49,7 @@ interface ProfileData {
   verification_notes: string | null;
   payment_terms: string | null;
   business_hours: string | null;
+  commercial_terms?: CommercialTerms | null;
   delivery_zones: ZoneItem[];
   documents: {
     id: string;
@@ -68,6 +78,7 @@ export function SupplierProfilePage() {
   const [website, setWebsite] = useState("");
   const [paymentTerms, setPaymentTerms] = useState("");
   const [businessHours, setBusinessHours] = useState("");
+  const [commercialTerms, setCommercialTerms] = useState<CommercialTerms>(EMPTY_COMMERCIAL_TERMS);
   const [zones, setZones] = useState<ZoneItem[]>([]);
   const [logoFileId, setLogoFileId] = useState<string | null>(null);
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
@@ -94,6 +105,12 @@ export function SupplierProfilePage() {
     setWebsite(data.website ?? "");
     setPaymentTerms(data.payment_terms ?? "");
     setBusinessHours(data.business_hours ?? "");
+    setCommercialTerms({
+      ...EMPTY_COMMERCIAL_TERMS,
+      ...(data.commercial_terms ?? {}),
+      return_conditions: data.commercial_terms?.return_conditions ?? [],
+      delivery_conditions: data.commercial_terms?.delivery_conditions ?? [],
+    });
     setZones(data.delivery_zones);
     setLogoFileId(data.logo_file_id);
     setLogoUrl(data.logo_url);
@@ -117,6 +134,7 @@ export function SupplierProfilePage() {
           website: website || null,
           payment_terms: paymentTerms || null,
           business_hours: businessHours || null,
+          commercial_terms: commercialTerms,
           logo_file_id: logoFileId,
           building_image_file_id: buildingImageFileId,
           delivery_zones: zones.filter((z) => z.city.trim()),
@@ -405,6 +423,176 @@ export function SupplierProfilePage() {
                       <Input
                         value={businessHours}
                         onChange={(e) => setBusinessHours(e.target.value)}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Commercial, Return & Delivery Terms */}
+                  <div className="border-t border-black/[0.06] pt-4 space-y-4">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-ink">
+                        <RotateCcw className="h-3.5 w-3.5 text-[#EB7215]" aria-hidden="true" />
+                        <span>Conditions commerciales, retours &amp; livraison</span>
+                      </div>
+                      <p className="text-xs text-muted">
+                        Affichées sur votre profil public, jointes automatiquement à vos devis et
+                        utilisées par l&apos;assistant IA pour éviter tout malentendu avant commande.
+                      </p>
+                    </div>
+
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div>
+                        <label className="block text-xs font-medium text-ink mb-1">
+                          Politique de retour
+                        </label>
+                        <Select
+                          value={commercialTerms.return_policy ?? ""}
+                          onChange={(e) =>
+                            setCommercialTerms((prev) => ({
+                              ...prev,
+                              return_policy: (e.target.value || null) as ReturnPolicyType | null,
+                            }))
+                          }
+                        >
+                          <option value="">Non précisée</option>
+                          {RETURN_POLICY_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </Select>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-medium text-ink mb-1">
+                          Délai de retour / réclamation
+                        </label>
+                        <Select
+                          value={
+                            commercialTerms.return_window_days === null
+                              ? ""
+                              : String(commercialTerms.return_window_days)
+                          }
+                          onChange={(e) =>
+                            setCommercialTerms((prev) => ({
+                              ...prev,
+                              return_window_days:
+                                e.target.value === "" ? null : Number(e.target.value),
+                            }))
+                          }
+                        >
+                          {RETURN_WINDOW_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value}>
+                              {opt.label}
+                            </option>
+                          ))}
+                        </Select>
+                      </div>
+                    </div>
+
+                    <div>
+                      <span className="block text-xs font-medium text-ink mb-2">
+                        Conditions de retour (chourout)
+                      </span>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        {RETURN_CONDITION_OPTIONS.map((opt) => {
+                          const checked = commercialTerms.return_conditions.includes(opt.key);
+                          return (
+                            <label
+                              key={opt.key}
+                              className={`flex items-start gap-2 rounded-xl border px-3 py-2 text-xs cursor-pointer transition-colors ${
+                                checked
+                                  ? "border-[#EB7215]/60 bg-[#FDF1E8]/60 text-ink font-medium"
+                                  : "border-black/[0.08] bg-tint/60 text-ink/80 hover:border-black/20"
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() =>
+                                  setCommercialTerms((prev) => ({
+                                    ...prev,
+                                    return_conditions: checked
+                                      ? prev.return_conditions.filter((k) => k !== opt.key)
+                                      : [...prev.return_conditions, opt.key],
+                                  }))
+                                }
+                                className="mt-0.5 accent-[#EB7215]"
+                              />
+                              <span>{opt.label}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-medium text-ink mb-1">
+                        Restrictions spécifiques sur les retours
+                      </label>
+                      <Textarea
+                        rows={2}
+                        value={commercialTerms.return_restrictions ?? ""}
+                        onChange={(e) =>
+                          setCommercialTerms((prev) => ({
+                            ...prev,
+                            return_restrictions: e.target.value || null,
+                          }))
+                        }
+                        placeholder="Ex. : Hors produits en vrac (sable, gravier), sacs de ciment ouverts ou fer coupé sur mesure."
+                      />
+                    </div>
+
+                    <div>
+                      <span className="block text-xs font-medium text-ink mb-2">
+                        Conditions de livraison &amp; déchargement
+                      </span>
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        {DELIVERY_CONDITION_OPTIONS.map((opt) => {
+                          const checked = commercialTerms.delivery_conditions.includes(opt.key);
+                          return (
+                            <label
+                              key={opt.key}
+                              className={`flex items-start gap-2 rounded-xl border px-3 py-2 text-xs cursor-pointer transition-colors ${
+                                checked
+                                  ? "border-[#EB7215]/60 bg-[#FDF1E8]/60 text-ink font-medium"
+                                  : "border-black/[0.08] bg-tint/60 text-ink/80 hover:border-black/20"
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() =>
+                                  setCommercialTerms((prev) => ({
+                                    ...prev,
+                                    delivery_conditions: checked
+                                      ? prev.delivery_conditions.filter((k) => k !== opt.key)
+                                      : [...prev.delivery_conditions, opt.key],
+                                  }))
+                                }
+                                className="mt-0.5 accent-[#EB7215]"
+                              />
+                              <span>{opt.label}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-medium text-ink mb-1">
+                        Précisions sur la livraison
+                      </label>
+                      <Textarea
+                        rows={2}
+                        value={commercialTerms.delivery_notes ?? ""}
+                        onChange={(e) =>
+                          setCommercialTerms((prev) => ({
+                            ...prev,
+                            delivery_notes: e.target.value || null,
+                          }))
+                        }
+                        placeholder="Ex. : Accès camion 15T requis, prévenir 24h avant pour rendez-vous chantier."
                       />
                     </div>
                   </div>

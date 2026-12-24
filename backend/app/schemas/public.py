@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 from app.models.catalogue import AvailabilityStatus, VerificationStatus
+from app.schemas.commercial import CommercialTerms
 
 
 class CategoryPublic(BaseModel):
@@ -147,6 +148,7 @@ class SupplierDetailPublic(BaseModel):
     is_verified: bool
     payment_terms: str | None
     business_hours: str | None
+    commercial_terms: CommercialTerms = Field(default_factory=CommercialTerms)
     delivery_zones: list[DeliveryZonePublic]
     categories: list[CategoryPublic]
     products: list[ProductSummaryPublic]

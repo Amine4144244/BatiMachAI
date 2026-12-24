@@ -92,6 +92,12 @@ class Supplier(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     payment_terms: Mapped[str | None] = mapped_column(String(255), nullable=True)
     business_hours: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    commercial_terms: Mapped[dict] = mapped_column(
+        JSONB,
+        default=dict,
+        server_default=text("'{}'::jsonb"),
+        nullable=False,
+    )
 
     members: Mapped[list["SupplierMember"]] = relationship(
         back_populates="supplier",

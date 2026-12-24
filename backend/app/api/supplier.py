@@ -26,9 +26,18 @@ from app.models.procurement import (
     Quotation,
     QuotationItem,
     QuotationStatus,
+    ReturnRequest,
     RFQ,
     RFQInvitation,
     RFQStatus,
+)
+from app.schemas.commercial import (
+    CommercialTerms,
+    ReturnRequestResponse,
+    ReturnRequestStatus,
+    ReturnRequestUpdateStatus,
+    has_commercial_terms,
+    normalize_commercial_terms,
 )
 from app.schemas.supplier import (
     DeliveryZoneResponse,
@@ -119,6 +128,9 @@ def _serialize_quotation(q: Quotation) -> SupplierQuotationResponse:
         delivery_lead_days=q.delivery_lead_days,
         valid_until=q.valid_until,
         notes=q.notes,
+        commercial_terms_snapshot=normalize_commercial_terms(q.commercial_terms_snapshot)
+        if q.commercial_terms_snapshot
+        else None,
         status=q.status,
         submitted_at=q.submitted_at,
         items=[
@@ -308,6 +320,7 @@ def _build_profile_response(db: Session, sup: Supplier) -> SupplierProfileRespon
         verification_notes=sup.verification_notes,
         payment_terms=sup.payment_terms,
         business_hours=sup.business_hours,
+        commercial_terms=normalize_commercial_terms(sup.commercial_terms),
         delivery_zones=[DeliveryZoneResponse.model_validate(z) for z in sup.delivery_zones],
         documents=docs_out,
     )
@@ -387,6 +400,8 @@ def update_supplier_profile(
     sup.website = payload.website.strip() if payload.website else None
     sup.payment_terms = payload.payment_terms.strip() if payload.payment_terms else None
     sup.business_hours = payload.business_hours.strip() if payload.business_hours else None
+    if payload.commercial_terms is not None:
+        sup.commercial_terms = payload.commercial_terms.model_dump()
 
     if payload.logo_file_id:
         sup.logo_file_id = _validate_public_media(
@@ -750,6 +765,7 @@ def submit_supplier_quotation(
     year = datetime.now(timezone.utc).year
     ref = f"DEV-{year}-{uuid.uuid4().hex[:6].upper()}"
 
+    terms_obj = normalize_commercial_terms(sup.commercial_terms)
     quote = Quotation(
         rfq_id=rfq_id,
         supplier_id=sup.id,
@@ -762,6 +778,7 @@ def submit_supplier_quotation(
         delivery_lead_days=payload.delivery_lead_days,
         valid_until=payload.valid_until,
         notes=payload.notes.strip() if payload.notes else None,
+        commercial_terms_snapshot=terms_obj.model_dump() if has_commercial_terms(terms_obj) else None,
         status=QuotationStatus.SUBMITTED,
     )
     db.add(quote)
@@ -885,3 +902,118 @@ def get_supplier_analytics(
         conversion_rate_pct=conv_rate,
         accepted_volume_mad=accepted_vol,
     )
+
+
+def _serialize_supplier_return(
+    req: ReturnRequest,
+    sup: Supplier,
+    buyers_map: dict[uuid.UUID, User],
+) -> ReturnRequestResponse:
+    buyer = buyers_map.get(req.buyer_user_id)
+    snapshot = (
+        normalize_commercial_terms(req.quotation.commercial_terms_snapshot)
+        if req.quotation and req.quotation.commercial_terms_snapshot
+        else None
+    )
+    return ReturnRequestResponse(
+        id=req.id,
+        reference=req.reference,
+        quotation_id=req.quotation_id,
+        quotation_reference=req.quotation.reference if req.quotation else "",
+        rfq_id=req.rfq_id,
+        rfq_reference=req.rfq.reference if req.rfq else "",
+        rfq_title=req.rfq.title if req.rfq else "",
+        supplier_id=sup.id,
+        supplier_name=sup.name,
+        buyer_user_id=req.buyer_user_id,
+        buyer_name=buyer.full_name if buyer else "Acheteur",
+        buyer_phone=buyer.phone if buyer else None,
+        buyer_email=buyer.email if buyer else None,
+        quotation_item_id=req.quotation_item_id,
+        product_name=req.product_name,
+        quantity_affected=req.quantity_affected,
+        unit=req.unit,
+        reason=req.reason,
+        description=req.description,
+        status=req.status,
+        supplier_response=req.supplier_response,
+        commercial_terms_snapshot=snapshot,
+        resolved_at=req.resolved_at,
+        created_at=req.created_at,
+        updated_at=req.updated_at,
+    )
+
+
+@router.get("/returns", response_model=list[ReturnRequestResponse])
+def list_supplier_returns(
+    status_filter: ReturnRequestStatus | None = Query(default=None, alias="status"),
+    current_user: User = Depends(require_supplier),
+    db: Session = Depends(get_db),
+):
+    sup = _resolve_supplier(db, current_user)
+    stmt = (
+        select(ReturnRequest)
+        .where(ReturnRequest.supplier_id == sup.id)
+        .options(selectinload(ReturnRequest.quotation), selectinload(ReturnRequest.rfq))
+        .order_by(ReturnRequest.created_at.desc())
+    )
+    if status_filter is not None:
+        stmt = stmt.where(ReturnRequest.status == status_filter)
+    items = db.scalars(stmt).all()
+    buyer_ids = {r.buyer_user_id for r in items}
+    buyers_map = (
+        {u.id: u for u in db.scalars(select(User).where(User.id.in_(buyer_ids))).all()}
+        if buyer_ids
+        else {}
+    )
+    return [_serialize_supplier_return(r, sup, buyers_map) for r in items]
+
+
+@router.patch("/returns/{return_id}", response_model=ReturnRequestResponse)
+def update_supplier_return_status(
+    return_id: uuid.UUID,
+    payload: ReturnRequestUpdateStatus,
+    current_user: User = Depends(require_supplier),
+    db: Session = Depends(get_db),
+):
+    sup = _resolve_supplier(db, current_user)
+    req = db.scalar(
+        select(ReturnRequest)
+        .where(ReturnRequest.id == return_id, ReturnRequest.supplier_id == sup.id)
+        .options(selectinload(ReturnRequest.quotation), selectinload(ReturnRequest.rfq))
+    )
+    if not req:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Demande de retour introuvable.",
+        )
+
+    req.status = payload.status
+    if payload.supplier_response is not None:
+        cleaned = payload.supplier_response.strip()
+        req.supplier_response = cleaned or None
+    if payload.status in ("accepted", "rejected", "resolved"):
+        req.resolved_at = datetime.now(timezone.utc)
+    else:
+        req.resolved_at = None
+
+    status_labels = {
+        "under_review": "en cours d'examen",
+        "accepted": "acceptée",
+        "rejected": "refusée",
+        "resolved": "résolue",
+    }
+    db.add(
+        Notification(
+            user_id=req.buyer_user_id,
+            kind="return_updated",
+            title=f"Retour {req.reference} : {status_labels.get(payload.status, payload.status)}",
+            body=f"{sup.name} a mis à jour votre signalement pour {req.product_name}.",
+            link_url=f"/app/rfqs/{req.rfq_id}",
+        )
+    )
+    db.commit()
+    db.refresh(req)
+
+    buyer = db.scalar(select(User).where(User.id == req.buyer_user_id))
+    return _serialize_supplier_return(req, sup, {buyer.id: buyer} if buyer else {})

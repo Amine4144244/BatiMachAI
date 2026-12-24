@@ -4,6 +4,7 @@ from decimal import Decimal
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.procurement import InvitationStatus, QuotationStatus, RFQStatus
+from app.schemas.commercial import CommercialTerms, ReturnRequestResponse
 
 
 class RFQItemInput(BaseModel):
@@ -79,6 +80,7 @@ class BuyerQuotationResponse(BaseModel):
     delivery_lead_days: int | None
     valid_until: date | None
     notes: str | None
+    commercial_terms_snapshot: CommercialTerms | None = None
     status: QuotationStatus
     submitted_at: datetime
     items: list[QuotationItemResponse]
@@ -113,3 +115,4 @@ class BuyerRFQDetailResponse(BaseModel):
     items: list[RFQItemResponse]
     invitations: list[RFQInvitationResponse]
     quotations: list[BuyerQuotationResponse]
+    return_requests: list[ReturnRequestResponse] = Field(default_factory=list)

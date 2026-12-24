@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.models.catalogue import AvailabilityStatus, VerificationStatus
 from app.models.procurement import InvitationStatus, QuotationStatus, RFQStatus
+from app.schemas.commercial import CommercialTerms
 
 
 class DeliveryZoneInput(BaseModel):
@@ -65,6 +66,7 @@ class SupplierProfileUpdateRequest(BaseModel):
     website: str | None = Field(default=None, max_length=255)
     payment_terms: str | None = Field(default=None, max_length=255)
     business_hours: str | None = Field(default=None, max_length=255)
+    commercial_terms: CommercialTerms | None = None
     logo_file_id: uuid.UUID | None = None
     building_image_file_id: uuid.UUID | None = None
     delivery_zones: list[DeliveryZoneInput] = Field(default_factory=list)
@@ -106,6 +108,7 @@ class SupplierProfileResponse(BaseModel):
     verification_notes: str | None
     payment_terms: str | None
     business_hours: str | None
+    commercial_terms: CommercialTerms = Field(default_factory=CommercialTerms)
     delivery_zones: list[DeliveryZoneResponse]
     documents: list[SupplierDocumentResponse]
 
@@ -196,6 +199,7 @@ class SupplierQuotationResponse(BaseModel):
     delivery_lead_days: int | None
     valid_until: date | None
     notes: str | None
+    commercial_terms_snapshot: CommercialTerms | None = None
     status: QuotationStatus
     submitted_at: datetime
     items: list[dict]

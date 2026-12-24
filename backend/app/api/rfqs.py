@@ -14,11 +14,18 @@ from app.models.operations import Notification
 from app.models.procurement import (
     InvitationStatus,
     Quotation,
+    QuotationItem,
     QuotationStatus,
+    ReturnRequest,
     RFQ,
     RFQInvitation,
     RFQItem,
     RFQStatus,
+)
+from app.schemas.commercial import (
+    ReturnRequestCreate,
+    ReturnRequestResponse,
+    normalize_commercial_terms,
 )
 from app.schemas.rfqs import (
     BuyerQuotationResponse,
@@ -102,11 +109,58 @@ def _build_rfq_detail(db: Session, rfq: RFQ) -> BuyerRFQDetailResponse:
                 delivery_lead_days=q.delivery_lead_days,
                 valid_until=q.valid_until,
                 notes=q.notes,
+                commercial_terms_snapshot=normalize_commercial_terms(q.commercial_terms_snapshot)
+                if q.commercial_terms_snapshot
+                else (
+                    normalize_commercial_terms(sup.commercial_terms)
+                    if sup and sup.commercial_terms
+                    else None
+                ),
                 status=q.status,
                 submitted_at=q.submitted_at,
                 items=[QuotationItemResponse.model_validate(it) for it in q.items],
             )
         )
+
+    return_rows = db.scalars(
+        select(ReturnRequest)
+        .where(ReturnRequest.rfq_id == rfq.id)
+        .options(selectinload(ReturnRequest.quotation))
+        .order_by(ReturnRequest.created_at.desc())
+    ).all()
+    buyer = db.scalar(select(User).where(User.id == rfq.buyer_user_id)) if return_rows else None
+    return_requests_out = [
+        ReturnRequestResponse(
+            id=r.id,
+            reference=r.reference,
+            quotation_id=r.quotation_id,
+            quotation_reference=r.quotation.reference if r.quotation else "",
+            rfq_id=rfq.id,
+            rfq_reference=rfq.reference,
+            rfq_title=rfq.title,
+            supplier_id=r.supplier_id,
+            supplier_name=suppliers_map[r.supplier_id].name
+            if r.supplier_id in suppliers_map
+            else "Fournisseur",
+            buyer_user_id=r.buyer_user_id,
+            buyer_name=buyer.full_name if buyer else "Acheteur",
+            quotation_item_id=r.quotation_item_id,
+            product_name=r.product_name,
+            quantity_affected=r.quantity_affected,
+            unit=r.unit,
+            reason=r.reason,
+            description=r.description,
+            status=r.status,
+            supplier_response=r.supplier_response,
+            commercial_terms_snapshot=normalize_commercial_terms(r.quotation.commercial_terms_snapshot)
+            if r.quotation and r.quotation.commercial_terms_snapshot
+            else None,
+            resolved_at=r.resolved_at,
+            created_at=r.created_at,
+            updated_at=r.updated_at,
+        )
+        for r in return_rows
+    ]
 
     return BuyerRFQDetailResponse(
         id=rfq.id,
@@ -123,6 +177,7 @@ def _build_rfq_detail(db: Session, rfq: RFQ) -> BuyerRFQDetailResponse:
         items=[RFQItemResponse.model_validate(it) for it in rfq.items],
         invitations=invitations_out,
         quotations=quotations_out,
+        return_requests=return_requests_out,
     )
 
 
@@ -398,3 +453,113 @@ def decline_quotation(
     db.commit()
     loaded = _load_buyer_rfq(db, quote.rfq_id, current_user.id)
     return _build_rfq_detail(db, loaded)
+
+
+def _generate_return_reference(db: Session) -> str:
+    year = datetime.now(timezone.utc).year
+    while True:
+        candidate = f"RET-{year}-{uuid.uuid4().hex[:6].upper()}"
+        if not db.scalar(select(ReturnRequest.id).where(ReturnRequest.reference == candidate)):
+            return candidate
+
+
+@router.post(
+    "/api/buyer/quotations/{quotation_id}/returns",
+    response_model=ReturnRequestResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_buyer_return_request(
+    quotation_id: uuid.UUID,
+    payload: ReturnRequestCreate,
+    current_user: User = Depends(require_verified_email),
+    db: Session = Depends(get_db),
+):
+    """Report a return or non-conformity strictly linked to an accepted quotation."""
+    quote = db.scalar(
+        select(Quotation)
+        .where(Quotation.id == quotation_id)
+        .options(selectinload(Quotation.rfq), selectinload(Quotation.items))
+    )
+    if not quote:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Devis introuvable.")
+    if quote.rfq.buyer_user_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Action non autorisée.")
+    if quote.status != QuotationStatus.ACCEPTED:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Un signalement de retour ne peut être ouvert que sur un devis accepté.",
+        )
+
+    matched_item: QuotationItem | None = None
+    if payload.quotation_item_id is not None:
+        matched_item = next((it for it in quote.items if it.id == payload.quotation_item_id), None)
+        if matched_item is None:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Ligne de devis introuvable pour ce devis.",
+            )
+
+    description = payload.description.strip()
+    product_name = payload.product_name.strip() or (matched_item.description if matched_item else "")
+    if not description or not product_name:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Le produit concerné et le motif détaillé sont obligatoires.",
+        )
+
+    ret = ReturnRequest(
+        reference=_generate_return_reference(db),
+        quotation_id=quote.id,
+        rfq_id=quote.rfq_id,
+        buyer_user_id=current_user.id,
+        supplier_id=quote.supplier_id,
+        quotation_item_id=matched_item.id if matched_item else None,
+        product_name=product_name,
+        quantity_affected=payload.quantity_affected,
+        unit=(payload.unit.strip() if payload.unit else (matched_item.unit if matched_item else None)),
+        reason=payload.reason,
+        description=description,
+        status="reported",
+    )
+    db.add(ret)
+    db.flush()
+
+    _notify_supplier_members(
+        db,
+        quote.supplier_id,
+        "return_reported",
+        f"Nouveau signalement de retour : {ret.reference}",
+        f"{current_user.full_name} a signalé un retour pour {ret.product_name} ({quote.reference}).",
+        "/supplier/returns",
+    )
+    db.commit()
+    db.refresh(ret)
+
+    sup = db.scalar(select(Supplier).where(Supplier.id == quote.supplier_id))
+    return ReturnRequestResponse(
+        id=ret.id,
+        reference=ret.reference,
+        quotation_id=quote.id,
+        quotation_reference=quote.reference,
+        rfq_id=quote.rfq_id,
+        rfq_reference=quote.rfq.reference,
+        rfq_title=quote.rfq.title,
+        supplier_id=quote.supplier_id,
+        supplier_name=sup.name if sup else "Fournisseur",
+        buyer_user_id=current_user.id,
+        buyer_name=current_user.full_name,
+        quotation_item_id=ret.quotation_item_id,
+        product_name=ret.product_name,
+        quantity_affected=ret.quantity_affected,
+        unit=ret.unit,
+        reason=ret.reason,
+        description=ret.description,
+        status=ret.status,
+        supplier_response=ret.supplier_response,
+        commercial_terms_snapshot=normalize_commercial_terms(quote.commercial_terms_snapshot)
+        if quote.commercial_terms_snapshot
+        else None,
+        resolved_at=ret.resolved_at,
+        created_at=ret.created_at,
+        updated_at=ret.updated_at,
+    )

@@ -10,6 +10,7 @@ import {
   LogOut,
   Menu,
   Package,
+  RotateCcw,
   UserCircle,
   X,
 } from "lucide-react";
@@ -29,6 +30,7 @@ const SUPPLIER_NAV = [
   { to: "/supplier/products", label: "Catalogue produits", icon: Package },
   { to: "/supplier/requests", label: "Demandes reçues", icon: Inbox },
   { to: "/supplier/quotations", label: "Devis soumis", icon: FileCheck },
+  { to: "/supplier/returns", label: "Retours & réclamations", icon: RotateCcw },
   { to: "/supplier/analytics", label: "Analytique", icon: BarChart3 },
 ];
 

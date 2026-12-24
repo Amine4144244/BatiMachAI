@@ -5,18 +5,31 @@ import {
   Check,
   Clock,
   MapPin,
+  RotateCcw,
   ShieldCheck,
   X,
 } from "lucide-react";
+import { useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import { PublicLayout } from "@/components/layout/PublicLayout";
+import { CommercialTermsSummary } from "@/components/shared/CommercialTermsSummary";
 import { EditorialPillLink } from "@/components/shared/EditorialPrimitives";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { Input, Select, Textarea } from "@/components/ui/Input";
 import { ScrollProgressBar } from "@/components/ui/MotionPrimitives";
 import { EmptyState, ErrorState, Skeleton } from "@/components/ui/StateBlocks";
 import { apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
+import {
+  hasCommercialTerms,
+  RETURN_REASON_LABELS,
+  RETURN_REASON_OPTIONS,
+  RETURN_STATUS_META,
+  type CommercialTerms,
+  type ReturnReason,
+  type ReturnRequestItem,
+} from "@/types/commercial";
 import { RFQ_STATUS_META, type BuyerRFQSummary } from "./BuyerRfqsPage";
 
 interface BuyerRFQDetail {
@@ -64,6 +77,7 @@ interface BuyerRFQDetail {
     delivery_lead_days: number | null;
     valid_until: string | null;
     notes: string | null;
+    commercial_terms_snapshot?: CommercialTerms | null;
     status: "submitted" | "accepted" | "declined" | "expired" | "withdrawn";
     submitted_at: string;
     items: {
@@ -75,6 +89,7 @@ interface BuyerRFQDetail {
       line_total: string;
     }[];
   }[];
+  return_requests?: ReturnRequestItem[];
 }
 
 const INVITATION_LABELS: Record<string, string> = {
@@ -100,6 +115,15 @@ export function BuyerRfqDetailPage() {
   const { rfqId } = useParams<{ rfqId: string }>();
   const { user } = useAuth();
   const queryClient = useQueryClient();
+
+  const [returnFormQuoteId, setReturnFormQuoteId] = useState<string | null>(null);
+  const [returnItemId, setReturnItemId] = useState<string>("");
+  const [returnProductName, setReturnProductName] = useState("");
+  const [returnQty, setReturnQty] = useState("");
+  const [returnUnit, setReturnUnit] = useState("");
+  const [returnReason, setReturnReason] = useState<ReturnReason>("non_conforming");
+  const [returnDescription, setReturnDescription] = useState("");
+  const [returnSuccess, setReturnSuccess] = useState<string | null>(null);
 
   const { data: rfq, isLoading, isError, error, refetch } = useQuery({
     queryKey: ["buyer", "rfq", rfqId],
@@ -139,6 +163,49 @@ export function BuyerRfqDetailPage() {
       void queryClient.invalidateQueries({ queryKey: ["buyer", "rfqs"] });
     },
   });
+
+  const returnMutation = useMutation({
+    mutationFn: (quotationId: string) =>
+      apiFetch<ReturnRequestItem>(`/api/buyer/quotations/${quotationId}/returns`, {
+        method: "POST",
+        body: JSON.stringify({
+          quotation_item_id: returnItemId || null,
+          product_name: returnProductName.trim(),
+          quantity_affected: returnQty ? Number(returnQty) : null,
+          unit: returnUnit.trim() || null,
+          reason: returnReason,
+          description: returnDescription.trim(),
+        }),
+      }),
+    onSuccess: (created) => {
+      setReturnFormQuoteId(null);
+      setReturnDescription("");
+      setReturnQty("");
+      setReturnSuccess(
+        `Signalement ${created.reference} transmis au fournisseur ${created.supplier_name}.`,
+      );
+      void queryClient.invalidateQueries({ queryKey: ["buyer", "rfq", rfqId] });
+    },
+  });
+
+  const openReturnFormForQuote = (quote: BuyerRFQDetail["quotations"][number]) => {
+    setReturnSuccess(null);
+    returnMutation.reset();
+    const first = quote.items[0];
+    setReturnFormQuoteId(quote.id);
+    setReturnItemId(first?.id ?? "");
+    setReturnProductName(first?.description ?? "");
+    setReturnUnit(first?.unit ?? "");
+    setReturnQty("");
+    setReturnReason("non_conforming");
+    setReturnDescription("");
+  };
+
+  const handleReturnSubmit = (e: FormEvent, quotationId: string) => {
+    e.preventDefault();
+    if (!returnProductName.trim() || returnDescription.trim().length < 5) return;
+    returnMutation.mutate(quotationId);
+  };
 
   const actionInFlight =
     acceptMutation.isPending || declineMutation.isPending || cancelMutation.isPending;
@@ -391,6 +458,15 @@ export function BuyerRfqDetailPage() {
                                         <X className="h-3.5 w-3.5" />
                                       </Button>
                                     </div>
+                                  ) : q.status === "accepted" ? (
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={() => openReturnFormForQuote(q)}
+                                    >
+                                      <RotateCcw className="h-3.5 w-3.5" />
+                                      Signaler un retour
+                                    </Button>
                                   ) : (
                                     <span className="text-[#64748B]">—</span>
                                   )}
@@ -401,6 +477,268 @@ export function BuyerRfqDetailPage() {
                         </tbody>
                       </table>
                     </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Commercial & Return Terms per Quotation */}
+              {rfq.quotations.some((q) => hasCommercialTerms(q.commercial_terms_snapshot)) && (
+                <div className="space-y-3 pt-2">
+                  <h3 className="text-sm font-semibold text-[#0C0600]">
+                    Conditions commerciales, livraison &amp; retours des devis
+                  </h3>
+                  <div className="grid gap-4 md:grid-cols-2">
+                    {rfq.quotations
+                      .filter((q) => hasCommercialTerms(q.commercial_terms_snapshot))
+                      .map((q) => (
+                        <div
+                          key={q.id}
+                          className="rounded-[18px] bg-white p-5 ring-1 ring-[rgba(12,6,0,0.08)] space-y-3"
+                        >
+                          <div className="flex items-center justify-between gap-2 border-b border-[rgba(12,6,0,0.06)] pb-2.5">
+                            <span className="text-sm font-semibold text-[#0C0600]">
+                              {q.supplier_name}
+                            </span>
+                            <span className="font-mono text-xs text-[#64748B]">{q.reference}</span>
+                          </div>
+                          <CommercialTermsSummary terms={q.commercial_terms_snapshot} compact />
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Buyer Return Report Form (linked strictly to an accepted quotation) */}
+              {returnFormQuoteId &&
+                (() => {
+                  const targetQuote = rfq.quotations.find((q) => q.id === returnFormQuoteId);
+                  if (!targetQuote) return null;
+                  return (
+                    <section className="rounded-[24px] bg-[#FDF1E8]/60 p-3 ring-1 ring-[#EB7215]/30">
+                      <form
+                        onSubmit={(e) => handleReturnSubmit(e, targetQuote.id)}
+                        className="rounded-[18px] bg-white p-6 space-y-4"
+                      >
+                        <div className="flex items-start justify-between gap-4">
+                          <div>
+                            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-[#EB7215]">
+                              <RotateCcw className="h-3.5 w-3.5" />
+                              Signaler un produit à retourner / non-conformité
+                            </div>
+                            <h3 className="mt-1 text-base font-semibold text-[#0C0600]">
+                              Devis {targetQuote.reference} — {targetQuote.supplier_name}
+                            </h3>
+                            <p className="mt-0.5 text-xs text-[#64748B]">
+                              Ce signalement crée une trace écrite transmise directement au
+                              fournisseur pour organiser un échange, un remplacement ou une reprise.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setReturnFormQuoteId(null)}
+                            aria-label="Fermer le formulaire"
+                            className="rounded-lg p-1.5 text-[#64748B] hover:bg-[#F1F5F9] cursor-pointer"
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
+                        </div>
+
+                        {hasCommercialTerms(targetQuote.commercial_terms_snapshot) && (
+                          <div className="rounded-xl bg-[#F8F9FA] p-3.5 ring-1 ring-black/[0.06]">
+                            <CommercialTermsSummary
+                              terms={targetQuote.commercial_terms_snapshot}
+                              compact
+                            />
+                          </div>
+                        )}
+
+                        <div className="grid gap-4 sm:grid-cols-2">
+                          {targetQuote.items.length > 0 && (
+                            <div>
+                              <label className="block text-xs font-medium text-[#0C0600] mb-1">
+                                Ligne du devis concernée
+                              </label>
+                              <Select
+                                value={returnItemId}
+                                onChange={(e) => {
+                                  const id = e.target.value;
+                                  setReturnItemId(id);
+                                  const found = targetQuote.items.find((it) => it.id === id);
+                                  if (found) {
+                                    setReturnProductName(found.description);
+                                    setReturnUnit(found.unit);
+                                  }
+                                }}
+                              >
+                                {targetQuote.items.map((it) => (
+                                  <option key={it.id} value={it.id}>
+                                    {it.description} ({it.quantity} {it.unit})
+                                  </option>
+                                ))}
+                                <option value="">Autre produit du devis</option>
+                              </Select>
+                            </div>
+                          )}
+
+                          <div>
+                            <label className="block text-xs font-medium text-[#0C0600] mb-1">
+                              Motif du retour *
+                            </label>
+                            <Select
+                              value={returnReason}
+                              onChange={(e) => setReturnReason(e.target.value as ReturnReason)}
+                            >
+                              {RETURN_REASON_OPTIONS.map((opt) => (
+                                <option key={opt.value} value={opt.value}>
+                                  {opt.label}
+                                </option>
+                              ))}
+                            </Select>
+                          </div>
+                        </div>
+
+                        <div className="grid gap-4 sm:grid-cols-3">
+                          <div className="sm:col-span-2">
+                            <label className="block text-xs font-medium text-[#0C0600] mb-1">
+                              Produit concerné *
+                            </label>
+                            <Input
+                              required
+                              value={returnProductName}
+                              onChange={(e) => setReturnProductName(e.target.value)}
+                              placeholder="Ex. : Ciment CPJ 45 — sacs 50 kg"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-medium text-[#0C0600] mb-1">
+                              Quantité concernée ({returnUnit || "unité"})
+                            </label>
+                            <Input
+                              type="number"
+                              min="0.01"
+                              step="any"
+                              value={returnQty}
+                              onChange={(e) => setReturnQty(e.target.value)}
+                              placeholder="Optionnel"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-medium text-[#0C0600] mb-1">
+                            Pourquoi ce produit doit-il être retourné ? *
+                          </label>
+                          <Textarea
+                            required
+                            rows={3}
+                            value={returnDescription}
+                            onChange={(e) => setReturnDescription(e.target.value)}
+                            placeholder="Décrivez précisément le problème constaté (ex. : 25 sacs livrés déchirés/humides, référence différente du devis, écart sur le bon de livraison)…"
+                          />
+                        </div>
+
+                        {returnMutation.isError && (
+                          <p role="alert" className="text-xs font-medium text-error">
+                            {returnMutation.error instanceof Error
+                              ? returnMutation.error.message
+                              : "Impossible d'envoyer le signalement."}
+                          </p>
+                        )}
+
+                        <div className="flex flex-wrap justify-end gap-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setReturnFormQuoteId(null)}
+                          >
+                            Annuler
+                          </Button>
+                          <Button
+                            type="submit"
+                            variant="primary"
+                            size="sm"
+                            disabled={
+                              returnMutation.isPending ||
+                              !returnProductName.trim() ||
+                              returnDescription.trim().length < 5
+                            }
+                          >
+                            {returnMutation.isPending
+                              ? "Envoi en cours..."
+                              : "Envoyer le signalement au fournisseur"}
+                          </Button>
+                        </div>
+                      </form>
+                    </section>
+                  );
+                })()}
+
+              {returnSuccess && (
+                <div className="rounded-[16px] bg-success/10 px-4 py-3 text-xs font-medium text-success ring-1 ring-success/30">
+                  {returnSuccess}
+                </div>
+              )}
+
+              {/* Buyer Return Requests History */}
+              {rfq.return_requests && rfq.return_requests.length > 0 && (
+                <div className="space-y-3 pt-4">
+                  <h2 className="ed-h-m text-[#0C0600]">
+                    Retours &amp; signalements ({rfq.return_requests.length})
+                  </h2>
+                  <div className="space-y-3">
+                    {rfq.return_requests.map((ret) => {
+                      const statusMeta = RETURN_STATUS_META[ret.status] ?? {
+                        label: ret.status,
+                        variant: "neutral" as const,
+                      };
+                      return (
+                        <div
+                          key={ret.id}
+                          className="rounded-[20px] bg-white p-5 ring-1 ring-[rgba(12,6,0,0.08)] space-y-2.5"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-mono text-xs font-semibold text-[#EB7215]">
+                                {ret.reference}
+                              </span>
+                              <Badge variant={statusMeta.variant}>{statusMeta.label}</Badge>
+                              <span className="text-xs text-[#64748B]">
+                                {ret.supplier_name} · Devis {ret.quotation_reference}
+                              </span>
+                            </div>
+                            <span className="text-xs text-[#64748B]">
+                              {new Date(ret.created_at).toLocaleDateString("fr-FR")}
+                            </span>
+                          </div>
+                          <div className="text-sm font-semibold text-[#0C0600]">
+                            {ret.product_name}
+                            {ret.quantity_affected && (
+                              <span className="ml-2 font-mono text-xs font-normal text-[#64748B]">
+                                ({ret.quantity_affected} {ret.unit ?? ""})
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-xs text-[#64748B]">
+                            Motif :{" "}
+                            <strong className="text-[#0C0600]">
+                              {RETURN_REASON_LABELS[ret.reason] ?? ret.reason}
+                            </strong>
+                          </div>
+                          <p className="text-xs text-[#334155] whitespace-pre-wrap">
+                            {ret.description}
+                          </p>
+                          {ret.supplier_response && (
+                            <div className="rounded-xl bg-[#F8F9FA] px-3.5 py-2.5 text-xs text-[#0F172A] ring-1 ring-black/[0.06]">
+                              <span className="font-semibold text-[#EB7215]">
+                                Réponse de {ret.supplier_name} :
+                              </span>{" "}
+                              {ret.supplier_response}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}

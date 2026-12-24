@@ -26,6 +26,10 @@ from app.models.identity import User, UserRole
 from app.services.media import load_media_urls
 from app.services.category_images import category_image_url
 from app.core.cache import get, set
+from app.schemas.commercial import (
+    format_commercial_terms_text,
+    normalize_commercial_terms,
+)
 from app.schemas.public import (
     CategoryPublic,
     DeliveryZonePublic,
@@ -329,6 +333,7 @@ def get_supplier_by_slug(slug: str, db: Session = Depends(get_db)):
         is_verified=supplier.verification_status == VerificationStatus.VERIFIED,
         payment_terms=supplier.payment_terms,
         business_hours=supplier.business_hours,
+        commercial_terms=normalize_commercial_terms(supplier.commercial_terms),
         delivery_zones=[DeliveryZonePublic.model_validate(z) for z in supplier.delivery_zones],
         categories=[
             CategoryPublic(
@@ -490,6 +495,15 @@ def ask_supplier_assistant(
             f"D'après le catalogue enregistré de {supplier.name}, voici les produits correspondants :\n"
             + "\n".join(lines)
         )
+    elif any(k in question_lower for k in ("retour", "retourner", "échange", "echange", "rembours", "condition", "restriction", "déchargement", "dechargement", "chrout", "chourout")):
+        terms_text = format_commercial_terms_text(supplier.commercial_terms)
+        if terms_text:
+            parts.append(f"Conditions commerciales déclarées par {supplier.name} : {terms_text}")
+        else:
+            parts.append(
+                f"{supplier.name} n'a pas encore renseigné de politique de retour ou de conditions commerciales détaillées. "
+                "Confirmez ces modalités avant d'accepter le devis."
+            )
     elif any(k in question_lower for k in ("livraison", "livre", "livrer", "zone", "ville", "délai")):
         if matched_zones:
             zone_desc = ", ".join(

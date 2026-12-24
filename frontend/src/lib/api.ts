@@ -1,3 +1,5 @@
+import type { CommercialTerms } from "@/types/commercial";
+
 export interface UserProfile {
   id: string;
   email: string;
@@ -219,6 +221,7 @@ export interface SupplierDetailPublic {
   is_verified: boolean;
   payment_terms: string | null;
   business_hours: string | null;
+  commercial_terms?: CommercialTerms | null;
   delivery_zones: DeliveryZonePublic[];
   categories: CategoryPublic[];
   products: ProductSummaryPublic[];

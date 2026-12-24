@@ -20,7 +20,9 @@ import {
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { PublicLayout } from "@/components/layout/PublicLayout";
+import { CommercialTermsSummary } from "@/components/shared/CommercialTermsSummary";
 import { SupplierProfileMiniMap } from "@/components/shared/SupplierProfileMiniMap";
+import { hasCommercialTerms } from "@/types/commercial";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Input, Textarea } from "@/components/ui/Input";
@@ -277,6 +279,11 @@ export function SupplierProfilePage() {
                     </li>)}
                   </ul>}
                 </details>
+                {hasCommercialTerms(supplier.commercial_terms) && (
+                  <div className="mt-5 border-t border-black/[0.08] pt-5">
+                    <CommercialTermsSummary terms={supplier.commercial_terms} />
+                  </div>
+                )}
               </section>
 
               <aside className="sp-assistant" aria-labelledby="supplier-assistant">
