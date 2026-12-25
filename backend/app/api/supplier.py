@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session, selectinload
 
 from app.api.deps import require_supplier, require_verified_supplier
@@ -40,7 +40,9 @@ from app.schemas.commercial import (
     normalize_commercial_terms,
 )
 from app.schemas.supplier import (
+    CityDemandPoint,
     DeliveryZoneResponse,
+    MonthlyActivityPoint,
     SupplierLocationInput,
     SupplierLocationResponse,
     SubmitQuotationRequest,
@@ -868,14 +870,41 @@ def list_supplier_quotations(
     return [_serialize_quotation(q) for q in quotes]
 
 
+_MONTH_LABELS_FR = (
+    "Jan", "Fév", "Mar", "Avr", "Mai", "Jun",
+    "Jul", "Aoû", "Sep", "Oct", "Nov", "Déc",
+)
+
+
+def _last_six_month_keys(now: datetime) -> list[tuple[str, str]]:
+    year, month = now.year, now.month
+    keys: list[tuple[str, str]] = []
+    for _ in range(6):
+        keys.append((f"{year:04d}-{month:02d}", f"{_MONTH_LABELS_FR[month - 1]} {str(year)[2:]}"))
+        month -= 1
+        if month == 0:
+            month = 12
+            year -= 1
+    keys.reverse()
+    return keys
+
+
 @router.get("/analytics", response_model=SupplierAnalyticsResponse)
 def get_supplier_analytics(
     current_user: User = Depends(require_supplier),
     db: Session = Depends(get_db),
 ):
     sup = _resolve_supplier(db, current_user)
-    invs = db.scalars(select(RFQInvitation).where(RFQInvitation.supplier_id == sup.id)).all()
-    quotes = db.scalars(select(Quotation).where(Quotation.supplier_id == sup.id)).all()
+    invs = db.scalars(
+        select(RFQInvitation)
+        .where(RFQInvitation.supplier_id == sup.id)
+        .options(selectinload(RFQInvitation.rfq))
+    ).all()
+    quotes = db.scalars(
+        select(Quotation)
+        .where(Quotation.supplier_id == sup.id)
+        .options(selectinload(Quotation.rfq))
+    ).all()
 
     total_invs = len(invs)
     responded = [i for i in invs if i.status in (InvitationStatus.QUOTED, InvitationStatus.DECLINED)]
@@ -892,6 +921,72 @@ def get_supplier_analytics(
     conv_rate = round((len(accepted) / len(quotes)) * 100, 1) if quotes else 0.0
     accepted_vol = sum((q.total_ttc for q in accepted), Decimal("0.00"))
 
+    # Monthly activity over the last 6 months (strictly from stored timestamps)
+    now = datetime.now(timezone.utc)
+    month_buckets: dict[str, dict] = {
+        key: {
+            "month": key,
+            "label": label,
+            "invitations": 0,
+            "quotations": 0,
+            "accepted": 0,
+            "accepted_volume_mad": Decimal("0.00"),
+        }
+        for key, label in _last_six_month_keys(now)
+    }
+    for inv in invs:
+        key = inv.created_at.strftime("%Y-%m")
+        if key in month_buckets:
+            month_buckets[key]["invitations"] += 1
+    for q in quotes:
+        key = q.submitted_at.strftime("%Y-%m")
+        if key in month_buckets:
+            month_buckets[key]["quotations"] += 1
+            if q.status == QuotationStatus.ACCEPTED:
+                month_buckets[key]["accepted"] += 1
+                month_buckets[key]["accepted_volume_mad"] += q.total_ttc
+
+    invitation_status_counts = {s.value: 0 for s in InvitationStatus}
+    for inv in invs:
+        invitation_status_counts[inv.status.value] = invitation_status_counts.get(inv.status.value, 0) + 1
+
+    quotation_status_counts = {s.value: 0 for s in QuotationStatus}
+    for q in quotes:
+        quotation_status_counts[q.status.value] = quotation_status_counts.get(q.status.value, 0) + 1
+
+    city_stats: dict[str, dict[str, int]] = {}
+    for inv in invs:
+        city = (inv.rfq.delivery_city or "").strip() if inv.rfq else ""
+        if not city:
+            continue
+        entry = city_stats.setdefault(city, {"invitations": 0, "accepted": 0})
+        entry["invitations"] += 1
+    for q in accepted:
+        city = (q.rfq.delivery_city or "").strip() if q.rfq else ""
+        if not city:
+            continue
+        entry = city_stats.setdefault(city, {"invitations": 0, "accepted": 0})
+        entry["accepted"] += 1
+
+    top_cities = [
+        CityDemandPoint(city=city, invitations=vals["invitations"], accepted=vals["accepted"])
+        for city, vals in sorted(
+            city_stats.items(),
+            key=lambda kv: (-kv[1]["invitations"], -kv[1]["accepted"], kv[0]),
+        )[:6]
+    ]
+
+    total_returns = 0
+    open_returns = 0
+    resolved_returns = 0
+    if db.scalar(text("SELECT to_regclass('return_requests')")) is not None:
+        return_statuses = db.scalars(
+            select(ReturnRequest.status).where(ReturnRequest.supplier_id == sup.id)
+        ).all()
+        total_returns = len(return_statuses)
+        open_returns = sum(1 for s in return_statuses if s in ("reported", "under_review"))
+        resolved_returns = sum(1 for s in return_statuses if s in ("accepted", "resolved"))
+
     return SupplierAnalyticsResponse(
         total_invitations=total_invs,
         responded_invitations=len(responded),
@@ -901,6 +996,13 @@ def get_supplier_analytics(
         accepted_quotations=len(accepted),
         conversion_rate_pct=conv_rate,
         accepted_volume_mad=accepted_vol,
+        total_returns=total_returns,
+        open_returns=open_returns,
+        resolved_returns=resolved_returns,
+        monthly_activity=[MonthlyActivityPoint(**b) for b in month_buckets.values()],
+        invitation_status_counts=invitation_status_counts,
+        quotation_status_counts=quotation_status_counts,
+        top_cities=top_cities,
     )
 
 

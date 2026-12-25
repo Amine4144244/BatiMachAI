@@ -237,6 +237,21 @@ class SupplierOverviewResponse(BaseModel):
     recent_quotations: list[SupplierQuotationResponse]
 
 
+class MonthlyActivityPoint(BaseModel):
+    month: str
+    label: str
+    invitations: int
+    quotations: int
+    accepted: int
+    accepted_volume_mad: Decimal
+
+
+class CityDemandPoint(BaseModel):
+    city: str
+    invitations: int
+    accepted: int
+
+
 class SupplierAnalyticsResponse(BaseModel):
     total_invitations: int
     responded_invitations: int
@@ -246,3 +261,10 @@ class SupplierAnalyticsResponse(BaseModel):
     accepted_quotations: int
     conversion_rate_pct: float
     accepted_volume_mad: Decimal
+    total_returns: int = 0
+    open_returns: int = 0
+    resolved_returns: int = 0
+    monthly_activity: list[MonthlyActivityPoint] = Field(default_factory=list)
+    invitation_status_counts: dict[str, int] = Field(default_factory=dict)
+    quotation_status_counts: dict[str, int] = Field(default_factory=dict)
+    top_cities: list[CityDemandPoint] = Field(default_factory=list)
