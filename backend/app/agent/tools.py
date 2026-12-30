@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 from typing import Any
 
@@ -60,17 +61,39 @@ def _normalize_city(value: str | None) -> str | None:
     return aliases.get(cleaned.lower(), cleaned)
 
 
+_SEARCH_STOPWORDS = frozenset({
+    "de", "du", "des", "la", "le", "les", "et", "ou", "en", "un", "une",
+    "au", "aux", "sur", "pour", "par", "avec", "sans", "dans", "vers",
+    "je", "tu", "il", "nous", "vous", "ce", "cet", "cette", "ces",
+    "dyal", "dial", "dyl", "bghit", "bighit", "hta", "ah", "oui", "non",
+})
+
+
 def _resolve_category_slug(db: Session, raw: str | None) -> str | None:
     if not raw:
         return None
     val = raw.strip().lower()
     categories = db.scalars(select(Category).where(Category.is_active.is_(True))).all()
+
+    # Pass 1: exact match on slug, French name, or synonym
     for cat in categories:
         if cat.slug == val or cat.name_fr.lower() == val:
             return cat.slug
-        if any(syn.lower() in val or val in syn.lower() for syn in (cat.synonyms or [])):
+        if any(syn.strip().lower() == val for syn in (cat.synonyms or [])):
             return cat.slug
-    return None
+
+    # Pass 2: longest phrase/synonym match so "fer à béton" beats "béton"
+    best_slug: str | None = None
+    best_len = 0
+    for cat in categories:
+        candidates = [cat.name_fr.lower(), *(s.strip().lower() for s in (cat.synonyms or []) if s and s.strip())]
+        for cand in candidates:
+            if len(cand) < 3:
+                continue
+            if re.search(rf"(?<!\w){re.escape(cand)}(?!\w)", val) and len(cand) > best_len:
+                best_len = len(cand)
+                best_slug = cat.slug
+    return best_slug
 
 
 def _compute_missing_fields(ctx: dict[str, Any]) -> list[str]:
@@ -169,7 +192,11 @@ def search_suppliers_tool(
     if verified_only:
         stmt = stmt.where(Supplier.verification_status == VerificationStatus.VERIFIED)
 
-    query_tokens = [t.lower() for t in query_text.split() if len(t) >= 2]
+    query_tokens = [
+        tok
+        for tok in re.findall(r"[a-zA-ZÀ-ÿ0-9]{2,}", query_text.lower())
+        if tok not in _SEARCH_STOPWORDS
+    ]
     search_diagnostics: dict[str, Any] = {}
     ranked_ids = hybrid_product_ids(
         db, query_text, city=city, category_slug=cat_slug,
@@ -185,27 +212,39 @@ def search_suppliers_tool(
     source_products: dict[str, Product] = {}
     for sup in all_suppliers:
         active_products = [p for p in sup.products if p.is_active]
-        matching_products: list[Product] = []
+        scored_products: list[tuple[int, Product]] = []
 
         for prod in active_products:
             cat_match = bool(cat_slug and prod.category and prod.category.slug == cat_slug)
-            haystack = " ".join(
+            if cat_slug and not cat_match:
+                continue
+            product_haystack = " ".join(
                 [
                     prod.name.lower(),
                     (prod.description or "").lower(),
                     prod.category.name_fr.lower() if prod.category else "",
-                    (sup.description or "").lower(),
-                    sup.supplier_type.lower(),
                     " ".join(str(v).lower() for v in (prod.specifications or {}).values()),
                 ]
             )
-            token_hits = sum(1 for tok in query_tokens if tok in haystack)
-            if (str(prod.id) in matching_ids if ranked_ids else
-                    (cat_match or token_hits > 0 or (not cat_slug and not query_tokens))):
-                matching_products.append(prod)
+            token_hits = sum(
+                1
+                for tok in query_tokens
+                if re.search(rf"(?<!\w){re.escape(tok)}", product_haystack)
+            )
+            if ranked_ids:
+                if str(prod.id) in matching_ids:
+                    scored_products.append((token_hits, prod))
+            elif cat_match or token_hits > 0 or (not cat_slug and not query_tokens):
+                scored_products.append((token_hits, prod))
 
         if ranked_ids:
-            matching_products.sort(key=lambda p: ranked_ids.index(str(p.id)))
+            matching_products = [
+                prod for _, prod in sorted(scored_products, key=lambda item: ranked_ids.index(str(item[1].id)))
+            ]
+        else:
+            matching_products = [
+                prod for _, prod in sorted(scored_products, key=lambda item: (-item[0], item[1].name))
+            ]
 
         if (cat_slug or query_tokens) and not matching_products:
             continue
@@ -520,19 +559,53 @@ def prepare_rfq_draft_tool(
     args: dict[str, Any],
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """Assemble an RFQ draft card for buyer confirmation without submitting it."""
-    raw_ids = args.get("supplier_ids") or []
+    raw_ids = list(args.get("supplier_ids") or [])
+    raw_names = list(args.get("supplier_names") or [])
     parsed_ids: list[uuid.UUID] = []
-    for sid in raw_ids:
-        try:
-            parsed_ids.append(uuid.UUID(str(sid)))
-        except ValueError:
-            continue
+    lookup_tokens: list[str] = []
 
-    suppliers = []
+    for sid in raw_ids:
+        token = str(sid).strip()
+        if not token:
+            continue
+        try:
+            parsed_ids.append(uuid.UUID(token))
+        except ValueError:
+            lookup_tokens.append(token)
+
+    for name in raw_names:
+        token = str(name).strip()
+        if token:
+            lookup_tokens.append(token)
+
+    # Fall back to the single recently discussed supplier when user confirms ("ah" / "oui")
+    # without clicking a checkbox in the UI.
+    if not parsed_ids and not lookup_tokens:
+        recent = current_context.get("recent_suppliers") or []
+        if len(recent) == 1 and recent[0].get("supplier_id"):
+            try:
+                parsed_ids.append(uuid.UUID(str(recent[0]["supplier_id"])))
+            except ValueError:
+                pass
+
+    suppliers_by_id: dict[uuid.UUID, Supplier] = {}
     if parsed_ids:
-        suppliers = db.scalars(
+        for sup in db.scalars(
             select(Supplier).where(Supplier.id.in_(parsed_ids), Supplier.is_active.is_(True))
-        ).all()
+        ).all():
+            suppliers_by_id[sup.id] = sup
+
+    for token in lookup_tokens:
+        matched = db.scalar(
+            select(Supplier).where(
+                Supplier.is_active.is_(True),
+                or_(Supplier.slug == token.lower(), Supplier.name.ilike(f"%{token}%")),
+            )
+        )
+        if matched:
+            suppliers_by_id[matched.id] = matched
+
+    suppliers = list(suppliers_by_id.values())
 
     city = _normalize_city(args.get("delivery_city") or current_context.get("city"))
     items = args.get("items") or current_context.get("materials") or []
