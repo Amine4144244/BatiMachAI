@@ -88,7 +88,7 @@ export function AdminLayout({ children }: { children: ReactNode }) {
         </button>
       </div>
 
-      <nav className="relative z-10 flex-1 p-2.5 space-y-1">
+      <nav className="relative z-10 flex-1 overflow-y-auto p-2.5 space-y-1">
         {ADMIN_NAV.map((item) => {
           const Icon = item.icon;
           const active = location.pathname.startsWith(item.to);
@@ -144,7 +144,7 @@ export function AdminLayout({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex min-h-screen bg-tint text-ink">
-      <aside className="hidden lg:block shrink-0">{sidebar}</aside>
+      <aside className="hidden lg:block sticky top-0 h-screen shrink-0">{sidebar}</aside>
       <div className="flex flex-1 flex-col min-w-0">
         <header className="flex h-12 items-center justify-between border-b border-black/[0.06] bg-white px-4 lg:hidden">
           <button
