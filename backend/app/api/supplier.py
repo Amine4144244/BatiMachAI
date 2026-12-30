@@ -189,7 +189,8 @@ def _serialize_product(
         unit=p.unit,
         min_order_qty=p.min_order_qty,
         price_confirmed=p.price_confirmed,
-        unit_price=p.unit_price if p.price_confirmed else None,
+        price_negotiable=p.price_negotiable,
+        unit_price=p.unit_price,
         currency=p.currency,
         availability_status=p.availability_status,
         stock_quantity=p.stock_quantity,
@@ -234,7 +235,7 @@ def get_supplier_overview(
     ).all()
 
     active_products = [p for p in sup.products if p.is_active]
-    unconfirmed_count = sum(1 for p in active_products if not p.price_confirmed)
+    unconfirmed_count = sum(1 for p in active_products if p.unit_price is None)
 
     recent_requests = [
         SupplierInvitationSummary(
@@ -526,11 +527,6 @@ def create_supplier_product(
     category = db.scalar(select(Category).where(Category.slug == payload.category_slug))
     if not category:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Catégorie invalide.")
-    if payload.price_confirmed and payload.unit_price is None:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Un tarif unitaire est requis lorsque le prix est confirmé.",
-        )
 
     base_slug = _slugify(payload.name)
     slug = base_slug
@@ -549,11 +545,12 @@ def create_supplier_product(
         specifications=payload.specifications or {},
         unit=payload.unit.strip(),
         min_order_qty=payload.min_order_qty,
-        price_confirmed=payload.price_confirmed,
-        unit_price=payload.unit_price if payload.price_confirmed else None,
+        price_confirmed=True,
+        price_negotiable=payload.price_negotiable,
+        unit_price=payload.unit_price,
         availability_status=payload.availability_status,
         stock_quantity=payload.stock_quantity,
-        price_updated_at=now if payload.price_confirmed else None,
+        price_updated_at=now,
         is_active=payload.is_active,
     )
     db.add(prod)
@@ -584,11 +581,6 @@ def update_supplier_product(
     category = db.scalar(select(Category).where(Category.slug == payload.category_slug))
     if not category:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Catégorie invalide.")
-    if payload.price_confirmed and payload.unit_price is None:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Un tarif unitaire est requis lorsque le prix est confirmé.",
-        )
 
     prod.category_id = category.id
     prod.name = payload.name.strip()
@@ -596,13 +588,13 @@ def update_supplier_product(
     prod.specifications = payload.specifications or {}
     prod.unit = payload.unit.strip()
     prod.min_order_qty = payload.min_order_qty
-    prod.price_confirmed = payload.price_confirmed
-    prod.unit_price = payload.unit_price if payload.price_confirmed else None
+    prod.price_confirmed = True
+    prod.price_negotiable = payload.price_negotiable
+    prod.unit_price = payload.unit_price
     prod.availability_status = payload.availability_status
     prod.stock_quantity = payload.stock_quantity
     prod.is_active = payload.is_active
-    if payload.price_confirmed:
-        prod.price_updated_at = datetime.now(timezone.utc)
+    prod.price_updated_at = datetime.now(timezone.utc)
 
     db.commit()
     db.refresh(prod)

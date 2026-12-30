@@ -163,6 +163,7 @@ export interface ProductSummaryPublic {
   unit: string;
   min_order_qty: string;
   price_confirmed: boolean;
+  price_negotiable?: boolean;
   unit_price: string | null;
   currency: string;
   availability_status: "in_stock" | "on_order" | "out_of_stock" | "unconfirmed";
@@ -261,6 +262,7 @@ export interface MaterialItemPublic {
   unit: string;
   min_order_qty: string;
   price_confirmed: boolean;
+  price_negotiable?: boolean;
   unit_price: string | null;
   currency: string;
   availability_status: "in_stock" | "on_order" | "out_of_stock" | "unconfirmed";

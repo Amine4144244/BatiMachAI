@@ -16,6 +16,7 @@ interface ProductRow {
   category_name: string;
   unit: string;
   price_confirmed: boolean;
+  price_negotiable?: boolean;
   unit_price: string | null;
   is_active: boolean;
 }
@@ -171,8 +172,8 @@ export function AdminCatalogPage() {
                           <td className="px-4 py-3 text-muted">{p.supplier_name}</td>
                           <td className="px-4 py-3 text-muted">{p.category_name}</td>
                           <td className="px-4 py-3 tabular-nums">
-                            {p.price_confirmed && p.unit_price
-                              ? `${p.unit_price} MAD/${p.unit}`
+                            {p.unit_price
+                              ? `${p.unit_price} MAD/${p.unit}${p.price_negotiable ? " · Négociable" : ""}`
                               : "Prix sur demande"}
                           </td>
                           <td className="px-4 py-3">

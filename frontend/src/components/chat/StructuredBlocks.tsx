@@ -201,8 +201,8 @@ export function StructuredBlocksList({
                               <div key={p.id} className="flex items-center justify-between gap-2">
                                 <span className="truncate font-medium text-navy">{p.name}</span>
                                 <span className="shrink-0 tabular-nums text-navy/80">
-                                  {p.price_confirmed && p.unit_price !== null
-                                    ? `${p.unit_price} ${p.currency}/${p.unit}`
+                                  {p.unit_price !== null
+                                    ? `${p.unit_price} ${p.currency}/${p.unit}${p.price_negotiable ? " · Négociable" : ""}`
                                     : "Prix sur demande"}
                                 </span>
                               </div>

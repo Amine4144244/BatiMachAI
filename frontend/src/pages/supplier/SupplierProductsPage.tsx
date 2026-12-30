@@ -19,6 +19,7 @@ interface SupplierProduct {
   unit: string;
   min_order_qty: string;
   price_confirmed: boolean;
+  price_negotiable: boolean;
   unit_price: string | null;
   currency: string;
   availability_status: "in_stock" | "on_order" | "out_of_stock" | "unconfirmed";
@@ -36,7 +37,7 @@ export function SupplierProductsPage() {
   const [categorySlug, setCategorySlug] = useState("ciment-beton");
   const [unit, setUnit] = useState("sac 50 kg");
   const [minOrderQty, setMinOrderQty] = useState("1");
-  const [priceConfirmed, setPriceConfirmed] = useState(false);
+  const [priceNegotiable, setPriceNegotiable] = useState(true);
   const [unitPrice, setUnitPrice] = useState("");
   const [availabilityStatus, setAvailabilityStatus] =
     useState<SupplierProduct["availability_status"]>("in_stock");
@@ -59,7 +60,7 @@ export function SupplierProductsPage() {
     setCategorySlug("ciment-beton");
     setUnit("sac 50 kg");
     setMinOrderQty("1");
-    setPriceConfirmed(false);
+    setPriceNegotiable(true);
     setUnitPrice("");
     setAvailabilityStatus("in_stock");
     setDescription("");
@@ -72,7 +73,7 @@ export function SupplierProductsPage() {
     setCategorySlug(p.category_slug);
     setUnit(p.unit);
     setMinOrderQty(String(p.min_order_qty));
-    setPriceConfirmed(p.price_confirmed);
+    setPriceNegotiable(p.price_negotiable ?? true);
     setUnitPrice(p.unit_price ? String(p.unit_price) : "");
     setAvailabilityStatus(p.availability_status);
     setDescription(p.description ?? "");
@@ -100,8 +101,9 @@ export function SupplierProductsPage() {
         specifications,
         unit,
         min_order_qty: Number(minOrderQty) || 1,
-        price_confirmed: priceConfirmed,
-        unit_price: priceConfirmed && unitPrice ? Number(unitPrice) : null,
+        price_confirmed: true,
+        price_negotiable: priceNegotiable,
+        unit_price: Number(unitPrice),
         availability_status: availabilityStatus,
         is_active: true,
       };
@@ -233,9 +235,16 @@ export function SupplierProductsPage() {
                         {p.unit} (min. {p.min_order_qty})
                       </td>
                       <td className="px-4 py-3 font-medium tabular-nums text-[#0C0600]">
-                        {p.price_confirmed && p.unit_price
-                          ? `${p.unit_price} ${p.currency}`
-                          : "Prix sur demande"}
+                        {p.unit_price ? (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span>
+                              {p.unit_price} {p.currency}
+                            </span>
+                            {p.price_negotiable && <Badge variant="orange">Négociable</Badge>}
+                          </div>
+                        ) : (
+                          <span className="text-muted">À renseigner</span>
+                        )}
                       </td>
                       <td className="px-4 py-3">
                         <Badge variant={p.availability_status === "in_stock" ? "verified" : "neutral"}>
@@ -350,27 +359,31 @@ export function SupplierProductsPage() {
                   </div>
                 </div>
 
-                <div className="rounded-xl bg-tint p-3 space-y-2.5 ring-1 ring-black/[0.06]">
-                  <label className="flex items-center gap-2 text-xs font-medium text-ink cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={priceConfirmed}
-                      onChange={(e) => setPriceConfirmed(e.target.checked)}
-                      className="h-4 w-4 accent-[#F97316]"
-                    />
-                    Afficher un tarif unitaire confirmé (sinon « Prix sur demande »)
-                  </label>
-                  {priceConfirmed && (
+                <div className="rounded-xl bg-tint p-3.5 space-y-2.5 ring-1 ring-black/[0.06]">
+                  <div>
+                    <label className="block text-xs font-medium text-ink mb-1">
+                      Prix unitaire (MAD) *
+                    </label>
                     <Input
                       type="number"
                       step="0.01"
+                      min="0.01"
                       required
                       value={unitPrice}
                       onChange={(e) => setUnitPrice(e.target.value)}
-                      placeholder="Prix unitaire en MAD"
+                      placeholder="Ex. : 85.00"
                       className="bg-white tabular-nums"
                     />
-                  )}
+                  </div>
+                  <label className="flex items-center gap-2 text-xs font-medium text-ink cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={priceNegotiable}
+                      onChange={(e) => setPriceNegotiable(e.target.checked)}
+                      className="h-4 w-4 accent-[#F97316]"
+                    />
+                    Prix négociable (selon quantité / devis)
+                  </label>
                 </div>
 
                 <div>

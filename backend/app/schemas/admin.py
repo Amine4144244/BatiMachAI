@@ -87,6 +87,7 @@ class AdminProductRow(BaseModel):
     category_name: str
     unit: str
     price_confirmed: bool
+    price_negotiable: bool = True
     unit_price: str | None
     is_active: bool
     updated_at: datetime

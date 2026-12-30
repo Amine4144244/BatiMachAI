@@ -409,7 +409,8 @@ def list_admin_products(
             category_name=p.category.name_fr if p.category else "",
             unit=p.unit,
             price_confirmed=p.price_confirmed,
-            unit_price=str(p.unit_price) if p.price_confirmed and p.unit_price is not None else None,
+            price_negotiable=p.price_negotiable,
+            unit_price=str(p.unit_price) if p.unit_price is not None else None,
             is_active=p.is_active,
             updated_at=p.updated_at,
         )

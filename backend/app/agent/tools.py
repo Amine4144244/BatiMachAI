@@ -256,7 +256,8 @@ def search_suppliers_tool(
                 "unit": p.unit,
                 "min_order_qty": float(p.min_order_qty),
                 "price_confirmed": p.price_confirmed,
-                "unit_price": float(p.unit_price) if p.price_confirmed and p.unit_price is not None else None,
+                "price_negotiable": p.price_negotiable,
+                "unit_price": float(p.unit_price) if p.unit_price is not None else None,
                 "currency": p.currency,
                 "availability_status": p.availability_status.value,
                 "stock_quantity": float(p.stock_quantity) if p.stock_quantity is not None else None,
@@ -365,7 +366,8 @@ def get_supplier_details_tool(
             "unit": p.unit,
             "min_order_qty": float(p.min_order_qty),
             "price_confirmed": p.price_confirmed,
-            "unit_price": float(p.unit_price) if p.price_confirmed and p.unit_price is not None else None,
+            "price_negotiable": p.price_negotiable,
+            "unit_price": float(p.unit_price) if p.unit_price is not None else None,
             "currency": p.currency,
             "availability_status": p.availability_status.value,
             "stock_quantity": float(p.stock_quantity) if p.stock_quantity is not None else None,
@@ -486,7 +488,8 @@ def compare_suppliers_tool(
                 "product_name": best_prod.name if best_prod else "Catalogue général",
                 "unit_price_display": (
                     f"{best_prod.unit_price} {best_prod.currency}/{best_prod.unit}"
-                    if best_prod and best_prod.price_confirmed and best_prod.unit_price is not None
+                    + (" · Négociable" if best_prod.price_negotiable else "")
+                    if best_prod and best_prod.unit_price is not None
                     else "Prix sur demande"
                 ),
                 "min_order_qty": (

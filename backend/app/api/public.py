@@ -73,7 +73,8 @@ def _to_product_summary(product: Product, media_urls: dict[uuid.UUID, str] | Non
         unit=product.unit,
         min_order_qty=product.min_order_qty,
         price_confirmed=product.price_confirmed,
-        unit_price=product.unit_price if product.price_confirmed else None,
+        price_negotiable=product.price_negotiable,
+        unit_price=product.unit_price,
         currency=product.currency,
         availability_status=product.availability_status,
         specifications=product.specifications or {},
@@ -486,8 +487,9 @@ def ask_supplier_assistant(
         lines = []
         for p in matched[:4]:
             price_text = (
-                f"{p.unit_price} {p.currency}/{p.unit} (prix confirmé)"
-                if p.price_confirmed and p.unit_price is not None
+                f"{p.unit_price} {p.currency}/{p.unit}"
+                + (" (négociable)" if p.price_negotiable else "")
+                if p.unit_price is not None
                 else "Prix sur demande"
             )
             lines.append(f"• {p.name} — {price_text}, min. {p.min_order_qty} {p.unit}")
@@ -612,7 +614,8 @@ def list_materials(
             unit=p.unit,
             min_order_qty=p.min_order_qty,
             price_confirmed=p.price_confirmed,
-            unit_price=p.unit_price if p.price_confirmed else None,
+            price_negotiable=p.price_negotiable,
+            unit_price=p.unit_price,
             currency=p.currency,
             availability_status=p.availability_status,
             image_url=category_image_url(p.category, media_urls),

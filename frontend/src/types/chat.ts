@@ -54,6 +54,7 @@ export interface AgentSupplierCard {
     unit: string;
     min_order_qty: number;
     price_confirmed: boolean;
+    price_negotiable?: boolean;
     unit_price: number | null;
     currency: string;
     availability_status: string;

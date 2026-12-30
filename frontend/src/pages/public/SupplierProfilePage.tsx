@@ -244,7 +244,11 @@ export function SupplierProfilePage() {
                   <div className="sp-product-body">
                     <p className="sp-product-category">{product.category_name} · Visuel illustratif</p>
                     <h3>{product.name}</h3>
-                    <p className="sp-product-price">{product.price_confirmed && product.unit_price !== null ? `${product.unit_price} ${product.currency} / ${product.unit}` : "Prix sur demande"}</p>
+                    <p className="sp-product-price">
+                      {product.unit_price !== null
+                        ? `${product.unit_price} ${product.currency} / ${product.unit}${product.price_negotiable ? " · Négociable" : ""}`
+                        : "Prix sur demande"}
+                    </p>
                     <p className="sp-product-min">Commande min. : {product.min_order_qty} {product.unit}</p>
                     {Object.keys(product.specifications || {}).length > 0 && <dl className="sp-product-specs">
                       {Object.entries(product.specifications).slice(0, 3).map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{String(value)}</dd></div>)}

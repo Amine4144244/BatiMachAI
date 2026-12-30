@@ -43,6 +43,7 @@ class ProductSummaryPublic(BaseModel):
     unit: str
     min_order_qty: Decimal
     price_confirmed: bool
+    price_negotiable: bool = True
     unit_price: Decimal | None
     currency: str
     availability_status: AvailabilityStatus
@@ -82,6 +83,7 @@ class MaterialItemPublic(BaseModel):
     unit: str
     min_order_qty: Decimal
     price_confirmed: bool
+    price_negotiable: bool = True
     unit_price: Decimal | None
     currency: str
     availability_status: AvailabilityStatus

@@ -318,7 +318,13 @@ class Product(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     specifications: Mapped[dict] = mapped_column(JSONB, default=dict, nullable=False)
     unit: Mapped[str] = mapped_column(String(50), nullable=False)
     min_order_qty: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("1"), nullable=False)
-    price_confirmed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    price_confirmed: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    price_negotiable: Mapped[bool] = mapped_column(
+        Boolean,
+        default=True,
+        server_default=text("true"),
+        nullable=False,
+    )
     unit_price: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
     currency: Mapped[str] = mapped_column(String(8), default="MAD", nullable=False)
     availability_status: Mapped[AvailabilityStatus] = mapped_column(

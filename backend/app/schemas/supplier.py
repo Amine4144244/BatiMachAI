@@ -120,8 +120,9 @@ class SupplierProductInput(BaseModel):
     specifications: dict = Field(default_factory=dict)
     unit: str = Field(min_length=1, max_length=50)
     min_order_qty: Decimal = Field(default=Decimal("1"), gt=0)
-    price_confirmed: bool = False
-    unit_price: Decimal | None = Field(default=None, gt=0)
+    price_confirmed: bool = True
+    price_negotiable: bool = True
+    unit_price: Decimal = Field(gt=0)
     availability_status: AvailabilityStatus = AvailabilityStatus.IN_STOCK
     stock_quantity: Decimal | None = Field(default=None, ge=0)
     # Kept nullable for older clients; a supplier cannot select an image.
@@ -141,6 +142,7 @@ class SupplierProductResponse(BaseModel):
     unit: str
     min_order_qty: Decimal
     price_confirmed: bool
+    price_negotiable: bool = True
     unit_price: Decimal | None
     currency: str
     availability_status: AvailabilityStatus

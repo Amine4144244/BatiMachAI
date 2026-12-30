@@ -180,8 +180,8 @@ export function SupplierDashboardPage() {
                     </div>
                     <p className="text-xs text-muted">
                       {data.unconfirmed_price_products_count > 0
-                        ? `${data.unconfirmed_price_products_count} produit(s) affiché(s) en « Prix sur demande ».`
-                        : "Tous vos produits actifs ont un tarif catalogue confirmé."}
+                        ? `${data.unconfirmed_price_products_count} produit(s) sans prix unitaire renseigné.`
+                        : "Tous vos produits actifs affichent un prix unitaire."}
                     </p>
                   </div>
                   <Link to="/supplier/products">

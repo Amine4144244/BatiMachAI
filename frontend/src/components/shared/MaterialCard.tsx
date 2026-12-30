@@ -83,10 +83,21 @@ export function MaterialCard({ item }: { item: MaterialItemPublic }) {
       </div>
 
       <div className="flex items-center justify-between gap-3 px-3 pt-2.5 pb-1 text-xs">
-        <span className="font-mono text-[12px] font-medium tabular-nums text-[#0C0600]">
-          {item.price_confirmed && item.unit_price
-            ? `${item.unit_price} ${item.currency} / ${item.unit}`
-            : "Prix sur demande"}
+        <span className="inline-flex flex-wrap items-center gap-1.5 font-mono text-[12px] font-medium tabular-nums text-[#0C0600]">
+          {item.unit_price ? (
+            <>
+              <span>
+                {item.unit_price} {item.currency} / {item.unit}
+              </span>
+              {item.price_negotiable && (
+                <span className="rounded-full bg-[#FDF1E8] px-2 py-0.5 font-sans text-[10px] font-semibold text-[#A7510F] ring-1 ring-[#F6BE93]">
+                  Négociable
+                </span>
+              )}
+            </>
+          ) : (
+            "Prix sur demande"
+          )}
         </span>
         <Link
           to={`/suppliers/${item.supplier_slug}`}
