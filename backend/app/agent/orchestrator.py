@@ -159,7 +159,10 @@ TOOL_DEFINITIONS = [
                         "items": {
                             "type": "object",
                             "properties": {
-                                "name": {"type": "string"},
+                                "name": {
+                                    "type": "string",
+                                    "description": "Nom propre du matériau en français (ex: 'Fer à béton lisse et rond 12 mm', 'Ciment CPJ 45'). Ne jamais inclure de verbes darija/français comme bghit, bighit, baghi, dyal, dyl, je veux.",
+                                },
                                 "category_slug": {"type": ["string", "null"]},
                                 "quantity": {"type": ["number", "null"]},
                                 "unit": {"type": ["string", "null"]},
@@ -234,7 +237,23 @@ TOOL_DEFINITIONS = [
                     "delivery_required": {"type": ["boolean", "null"]},
                     "deadline_date": {"type": ["string", "null"]},
                     "notes": {"type": ["string", "null"]},
-                    "items": {"type": "array", "items": {"type": "object"}},
+                    "items": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "product_name": {
+                                    "type": "string",
+                                    "description": "Nom exact du matériau en français (jamais un verbe darija comme bghit/bighit).",
+                                },
+                                "category_slug": {"type": ["string", "null"]},
+                                "quantity": {"type": "number"},
+                                "unit": {"type": "string"},
+                                "specifications": {"type": "object"},
+                            },
+                            "required": ["product_name", "quantity", "unit"],
+                        },
+                    },
                 },
                 "required": ["supplier_ids"],
             },
@@ -278,7 +297,7 @@ TOOL_DEFINITIONS = [
 ]
 
 SYSTEM_PROMPT = """Tu es l'assistant d'approvisionnement BTP de BatiMatch AI au Maroc.
-Tu comprends le français, l'arabe et la darija (script arabe ou latin), et tu réponds toujours en français clair, professionnel et concis.
+Tu comprends le français, l'arabe et la darija (script arabe ou latin : ex. bghit / bighit / baghi = je veux, dyal / dial / dyl = de, ah / iyeh / wakha = oui, sima = ciment, hdid = fer à béton), et tu réponds toujours en français clair, professionnel et concis. Ne confonds jamais un verbe darija (comme bighit/bghit) avec un nom de matériau.
 
 STYLE DE RÉPONSE OBLIGATOIRE :
 - Réponds en texte brut propre, naturel et fluide, sans aucune syntaxe Markdown (n'utilise jamais **, __, ###, *, ` ou des tableaux avec |).

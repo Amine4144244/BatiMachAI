@@ -96,6 +96,32 @@ def _resolve_category_slug(db: Session, raw: str | None) -> str | None:
     return best_slug
 
 
+_DARIJA_FILLER_NAMES = frozenset({
+    "bghit", "bighit", "beghit", "baghi", "bagha", "bghina",
+    "kanqleb", "kan9leb", "dyal", "dial", "dyl", "3afak", "afak",
+    "je veux", "je cherche", "besoin", "devis", "commande",
+})
+
+_LEADING_INTENT_RE = re.compile(
+    r"^(?:(?:je\s+(?:veux|cherche|souhaite)|j['’]ai\s+besoin\s+d[e'’]|besoin\s+d[e'’]|"
+    r"b[ei]?ghit|bagh[ia]|bghina|kan[q9]leb\s+(?:3la|ala)|3afak|afak|svp|s['’]il\s+vous\s+pla[iî]t)\s+)+",
+    re.IGNORECASE,
+)
+_LEADING_LINK_RE = re.compile(r"^(?:(?:d[iy]?al|dyl|de|du|des|d['’])\s+)+", re.IGNORECASE)
+
+
+def _clean_material_name(raw: object) -> str:
+    """Strip Darija/French request verbs so words like 'bighit' never become product names."""
+    if not isinstance(raw, str):
+        return ""
+    text = re.sub(r"\s+", " ", raw).strip(" -,:;.")
+    text = _LEADING_INTENT_RE.sub("", text).strip(" -,:;.")
+    text = _LEADING_LINK_RE.sub("", text).strip(" -,:;.")
+    if not text or text.lower() in _DARIJA_FILLER_NAMES:
+        return ""
+    return text
+
+
 def _compute_missing_fields(ctx: dict[str, Any]) -> list[str]:
     missing: list[str] = []
     if not ctx.get("city"):
@@ -136,15 +162,18 @@ def extract_requirements_tool(
     if isinstance(incoming_materials, list) and incoming_materials:
         normalized_mats = []
         for mat in incoming_materials:
-            if not isinstance(mat, dict) or not mat.get("name"):
+            if not isinstance(mat, dict):
+                continue
+            clean_name = _clean_material_name(mat.get("name"))
+            if not clean_name:
                 continue
             cat_slug = _resolve_category_slug(
                 db,
-                mat.get("category_slug") or mat.get("name"),
+                mat.get("category_slug") or clean_name,
             )
             normalized_mats.append(
                 {
-                    "name": str(mat["name"]).strip(),
+                    "name": clean_name,
                     "category_slug": cat_slug,
                     "quantity": mat.get("quantity"),
                     "unit": mat.get("unit"),
@@ -608,8 +637,38 @@ def prepare_rfq_draft_tool(
     suppliers = list(suppliers_by_id.values())
 
     city = _normalize_city(args.get("delivery_city") or current_context.get("city"))
-    items = args.get("items") or current_context.get("materials") or []
-    if not items:
+    context_materials = [
+        m for m in (current_context.get("materials") or [])
+        if isinstance(m, dict) and _clean_material_name(m.get("name"))
+    ]
+    raw_items = args.get("items") or context_materials
+    cleaned_items: list[dict[str, Any]] = []
+    for idx, it in enumerate(raw_items):
+        if not isinstance(it, dict):
+            continue
+        fallback_name = (
+            _clean_material_name(context_materials[idx].get("name"))
+            if idx < len(context_materials)
+            else ""
+        )
+        prod_name = (
+            _clean_material_name(it.get("product_name"))
+            or _clean_material_name(it.get("name"))
+            or fallback_name
+        )
+        if not prod_name:
+            continue
+        cleaned_items.append(
+            {
+                "product_name": prod_name,
+                "category_slug": it.get("category_slug") or _resolve_category_slug(db, prod_name),
+                "quantity": it.get("quantity") or 1,
+                "unit": it.get("unit") or "unité",
+                "specifications": it.get("specifications") or {},
+            }
+        )
+
+    if not cleaned_items:
         return {
             "ready": False,
             "error": "Aucun matériau précisé pour préparer la demande de devis.",
@@ -631,16 +690,7 @@ def prepare_rfq_draft_tool(
         ),
         "deadline_date": args.get("deadline_date") or current_context.get("deadline"),
         "notes": args.get("notes") or current_context.get("notes"),
-        "items": [
-            {
-                "product_name": it.get("product_name") or it.get("name") or "Matériau",
-                "category_slug": it.get("category_slug"),
-                "quantity": it.get("quantity") or 1,
-                "unit": it.get("unit") or "unité",
-                "specifications": it.get("specifications") or {},
-            }
-            for it in items
-        ],
+        "items": cleaned_items,
         "suppliers": [
             {
                 "supplier_id": str(s.id),
