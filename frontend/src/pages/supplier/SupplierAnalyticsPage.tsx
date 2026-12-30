@@ -2,7 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 import {
   ArrowUpRight,
   Clock,
+  Download,
   FileCheck2,
+  FileSpreadsheet,
   Inbox,
   MapPin,
   RotateCcw,
@@ -25,6 +27,7 @@ import {
 } from "recharts";
 import { SupplierLayout } from "@/components/layout/SupplierLayout";
 import { Badge } from "@/components/ui/Badge";
+import { Button } from "@/components/ui/Button";
 import {
   Card,
   CardContent,
@@ -42,40 +45,12 @@ import {
   type ChartConfig,
 } from "@/components/ui/chart";
 import { ErrorState, Skeleton } from "@/components/ui/StateBlocks";
+import {
+  downloadAnalyticsCsv,
+  downloadAnalyticsPdf,
+  type SupplierAnalyticsData,
+} from "@/lib/analyticsExport";
 import { apiFetch } from "@/lib/api";
-
-interface MonthlyActivityPoint {
-  month: string;
-  label: string;
-  invitations: number;
-  quotations: number;
-  accepted: number;
-  accepted_volume_mad: string;
-}
-
-interface CityDemandPoint {
-  city: string;
-  invitations: number;
-  accepted: number;
-}
-
-interface AnalyticsData {
-  total_invitations: number;
-  responded_invitations: number;
-  response_rate_pct: number;
-  avg_response_hours: number | null;
-  submitted_quotations: number;
-  accepted_quotations: number;
-  conversion_rate_pct: number;
-  accepted_volume_mad: string;
-  total_returns: number;
-  open_returns: number;
-  resolved_returns: number;
-  monthly_activity: MonthlyActivityPoint[];
-  invitation_status_counts: Record<string, number>;
-  quotation_status_counts: Record<string, number>;
-  top_cities: CityDemandPoint[];
-}
 
 const activityChartConfig = {
   invitations: { label: "Demandes reçues", color: "#0F172A" },
@@ -111,11 +86,27 @@ function formatMad(raw: string | number): string {
 
 export function SupplierAnalyticsPage() {
   const [trendMode, setTrendMode] = useState<"activity" | "volume">("activity");
+  const [exportingPdf, setExportingPdf] = useState(false);
 
   const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: ["supplier", "analytics"],
-    queryFn: () => apiFetch<AnalyticsData>("/api/supplier/analytics"),
+    queryFn: () => apiFetch<SupplierAnalyticsData>("/api/supplier/analytics"),
   });
+
+  const handleExportCsv = () => {
+    if (!data) return;
+    downloadAnalyticsCsv(data);
+  };
+
+  const handleExportPdf = async () => {
+    if (!data || exportingPdf) return;
+    setExportingPdf(true);
+    try {
+      await downloadAnalyticsPdf(data);
+    } finally {
+      setExportingPdf(false);
+    }
+  };
 
   const monthlyData = (data?.monthly_activity ?? []).map((pt) => ({
     label: pt.label,
@@ -164,7 +155,27 @@ export function SupplierAnalyticsPage() {
               retours enregistrés.
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={!data || isLoading}
+              onClick={handleExportCsv}
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5 text-[#26865B]" aria-hidden="true" />
+              Exporter CSV
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              disabled={!data || isLoading || exportingPdf}
+              onClick={() => void handleExportPdf()}
+            >
+              <Download className="h-3.5 w-3.5" aria-hidden="true" />
+              {exportingPdf ? "Génération PDF..." : "Exporter PDF"}
+            </Button>
             <Link
               to="/supplier/requests"
               className="inline-flex items-center gap-1.5 rounded-full border border-black/[0.12] bg-white px-3.5 py-1.5 text-xs font-medium text-[#0C0600] hover:border-[#EB7215]/70 transition-colors"
