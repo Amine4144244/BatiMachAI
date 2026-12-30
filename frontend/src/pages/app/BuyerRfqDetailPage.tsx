@@ -5,6 +5,8 @@ import {
   Check,
   Clock,
   MapPin,
+  MessageSquare,
+  Phone,
   RotateCcw,
   ShieldCheck,
   X,
@@ -67,6 +69,7 @@ interface BuyerRFQDetail {
     supplier_id: string;
     supplier_name: string;
     supplier_slug: string;
+    supplier_phone?: string | null;
     supplier_verified: boolean;
     subtotal_ht: string;
     delivery_fee: string;
@@ -78,6 +81,9 @@ interface BuyerRFQDetail {
     valid_until: string | null;
     notes: string | null;
     commercial_terms_snapshot?: CommercialTerms | null;
+    revision_count?: number;
+    buyer_negotiation_note?: string | null;
+    buyer_negotiation_at?: string | null;
     status: "submitted" | "accepted" | "declined" | "expired" | "withdrawn";
     submitted_at: string;
     items: {
@@ -124,6 +130,9 @@ export function BuyerRfqDetailPage() {
   const [returnReason, setReturnReason] = useState<ReturnReason>("non_conforming");
   const [returnDescription, setReturnDescription] = useState("");
   const [returnSuccess, setReturnSuccess] = useState<string | null>(null);
+  const [negotiateQuoteId, setNegotiateQuoteId] = useState<string | null>(null);
+  const [negotiateNote, setNegotiateNote] = useState("");
+  const [negotiateSuccess, setNegotiateSuccess] = useState<string | null>(null);
 
   const { data: rfq, isLoading, isError, error, refetch } = useQuery({
     queryKey: ["buyer", "rfq", rfqId],
@@ -205,6 +214,35 @@ export function BuyerRfqDetailPage() {
     e.preventDefault();
     if (!returnProductName.trim() || returnDescription.trim().length < 5) return;
     returnMutation.mutate(quotationId);
+  };
+
+  const negotiateMutation = useMutation({
+    mutationFn: ({ quotationId, note }: { quotationId: string; note: string }) =>
+      apiFetch<BuyerRFQDetail>(`/api/buyer/quotations/${quotationId}/negotiate`, {
+        method: "POST",
+        body: JSON.stringify({ note }),
+      }),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(["buyer", "rfq", rfqId], updated);
+      setNegotiateQuoteId(null);
+      setNegotiateNote("");
+      setNegotiateSuccess(
+        "Demande de négociation transmise au fournisseur. Il pourra réviser son devis directement ici.",
+      );
+    },
+  });
+
+  const openNegotiateForQuote = (quote: BuyerRFQDetail["quotations"][number]) => {
+    setNegotiateSuccess(null);
+    negotiateMutation.reset();
+    setNegotiateQuoteId(quote.id);
+    setNegotiateNote(quote.buyer_negotiation_note ?? "");
+  };
+
+  const handleNegotiateSubmit = (e: FormEvent, quotationId: string) => {
+    e.preventDefault();
+    if (negotiateNote.trim().length < 3) return;
+    negotiateMutation.mutate({ quotationId, note: negotiateNote.trim() });
   };
 
   const actionInFlight =
@@ -410,7 +448,14 @@ export function BuyerRfqDetailPage() {
                                   </div>
                                 </td>
                                 <td className="px-4 py-3.5 font-mono tabular-nums text-[#64748B]">
-                                  {q.reference}
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span>{q.reference}</span>
+                                    {(q.revision_count ?? 0) > 0 && (
+                                      <Badge variant="verified">
+                                        Révisé v{(q.revision_count ?? 0) + 1}
+                                      </Badge>
+                                    )}
+                                  </div>
                                 </td>
                                 <td className="px-4 py-3.5 font-mono tabular-nums">
                                   {q.subtotal_ht} {q.currency}
@@ -435,11 +480,16 @@ export function BuyerRfqDetailPage() {
                                   )}
                                 </td>
                                 <td className="px-4 py-3.5">
-                                  <Badge variant={meta.variant}>{meta.label}</Badge>
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <Badge variant={meta.variant}>{meta.label}</Badge>
+                                    {q.status === "submitted" && q.buyer_negotiation_note && (
+                                      <Badge variant="neutral">Négociation</Badge>
+                                    )}
+                                  </div>
                                 </td>
                                 <td className="px-4 py-3.5 text-right">
                                   {canDecide ? (
-                                    <div className="inline-flex items-center gap-1.5">
+                                    <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                                       <Button
                                         size="sm"
                                         variant="primary"
@@ -448,6 +498,15 @@ export function BuyerRfqDetailPage() {
                                       >
                                         <Check className="h-3.5 w-3.5" />
                                         Accepter
+                                      </Button>
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        disabled={actionInFlight}
+                                        onClick={() => openNegotiateForQuote(q)}
+                                      >
+                                        <MessageSquare className="h-3.5 w-3.5" />
+                                        Négocier
                                       </Button>
                                       <Button
                                         size="sm"
@@ -478,6 +537,147 @@ export function BuyerRfqDetailPage() {
                       </table>
                     </div>
                   </div>
+                </div>
+              )}
+
+              {/* Hybrid Negotiation Panel (Call supplier OR send revision request) */}
+              {negotiateQuoteId &&
+                (() => {
+                  const targetQuote = rfq.quotations.find((q) => q.id === negotiateQuoteId);
+                  if (!targetQuote) return null;
+                  return (
+                    <section className="rounded-[24px] bg-[#FDF1E8]/60 p-3 ring-1 ring-[#EB7215]/30">
+                      <form
+                        onSubmit={(e) => handleNegotiateSubmit(e, targetQuote.id)}
+                        className="rounded-[18px] bg-white p-6 space-y-4"
+                      >
+                        <div className="flex items-start justify-between gap-4">
+                          <div>
+                            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-[#EB7215]">
+                              <MessageSquare className="h-3.5 w-3.5" />
+                              Négocier le devis {targetQuote.reference}
+                            </div>
+                            <h3 className="mt-1 text-base font-semibold text-[#0C0600]">
+                              {targetQuote.supplier_name} — Offre actuelle :{" "}
+                              <span className="font-mono tabular-nums">
+                                {targetQuote.total_ttc} {targetQuote.currency} TTC
+                              </span>
+                            </h3>
+                            <p className="mt-0.5 text-xs text-[#64748B]">
+                              Appelez directement le fournisseur pour négocier rapidement, ou
+                              envoyez votre proposition écrite. Une fois d&apos;accord, le
+                              fournisseur révise son devis ici pour verrouiller le prix final.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setNegotiateQuoteId(null)}
+                            aria-label="Fermer"
+                            className="rounded-lg p-1.5 text-[#64748B] hover:bg-[#F1F5F9] cursor-pointer"
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
+                        </div>
+
+                        {targetQuote.supplier_phone && (
+                          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#F8F9FA] px-4 py-3 ring-1 ring-black/[0.06]">
+                            <div className="text-xs text-[#334155]">
+                              <span className="font-semibold text-[#0C0600]">
+                                Négociation directe par téléphone :
+                              </span>{" "}
+                              <span className="font-mono">{targetQuote.supplier_phone}</span>
+                            </div>
+                            <a
+                              href={`tel:${targetQuote.supplier_phone}`}
+                              className="inline-flex items-center gap-1.5 rounded-full bg-[#0C0600] px-3.5 py-1.5 text-xs font-medium text-white hover:bg-[#1C1008] transition-colors"
+                            >
+                              <Phone className="h-3.5 w-3.5 text-[#F97316]" />
+                              Appeler {targetQuote.supplier_name}
+                            </a>
+                          </div>
+                        )}
+
+                        <div>
+                          <label className="block text-xs font-medium text-[#0C0600] mb-1">
+                            Votre proposition ou demande de révision *
+                          </label>
+                          <Textarea
+                            required
+                            rows={3}
+                            value={negotiateNote}
+                            onChange={(e) => setNegotiateNote(e.target.value)}
+                            placeholder="Ex. : Pour 50 barres avec paiement comptant à la livraison, pouvez-vous réviser le prix à 92 MAD/barre ?"
+                          />
+                        </div>
+
+                        {negotiateMutation.isError && (
+                          <p role="alert" className="text-xs font-medium text-error">
+                            {negotiateMutation.error instanceof Error
+                              ? negotiateMutation.error.message
+                              : "Impossible d'envoyer la demande de négociation."}
+                          </p>
+                        )}
+
+                        <div className="flex flex-wrap justify-end gap-2">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setNegotiateQuoteId(null)}
+                          >
+                            Annuler
+                          </Button>
+                          <Button
+                            type="submit"
+                            variant="primary"
+                            size="sm"
+                            disabled={
+                              negotiateMutation.isPending || negotiateNote.trim().length < 3
+                            }
+                          >
+                            {negotiateMutation.isPending
+                              ? "Envoi..."
+                              : "Envoyer la demande de révision"}
+                          </Button>
+                        </div>
+                      </form>
+                    </section>
+                  );
+                })()}
+
+              {negotiateSuccess && (
+                <div className="rounded-[16px] bg-success/10 px-4 py-3 text-xs font-medium text-success ring-1 ring-success/30">
+                  {negotiateSuccess}
+                </div>
+              )}
+
+              {/* Active negotiation notes sent by buyer */}
+              {rfq.quotations.some((q) => q.buyer_negotiation_note && q.status === "submitted") && (
+                <div className="space-y-2">
+                  {rfq.quotations
+                    .filter((q) => q.buyer_negotiation_note && q.status === "submitted")
+                    .map((q) => (
+                      <div
+                        key={`neg-${q.id}`}
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-[16px] bg-[#FFFBF5] px-4 py-3 text-xs ring-1 ring-[#F6BE93]"
+                      >
+                        <div className="space-y-0.5">
+                          <div className="font-semibold text-[#A7510F]">
+                            Négociation en cours avec {q.supplier_name} ({q.reference})
+                          </div>
+                          <p className="text-[#334155]">« {q.buyer_negotiation_note} »</p>
+                        </div>
+                        {q.supplier_phone && (
+                          <a
+                            href={`tel:${q.supplier_phone}`}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-[#F6BE93] bg-white px-3 py-1 text-xs font-medium text-[#0C0600] hover:border-[#EB7215]"
+                          >
+                            <Phone className="h-3 w-3 text-[#EB7215]" />
+                            {q.supplier_phone}
+                          </a>
+                        )}
+                      </div>
+                    ))}
                 </div>
               )}
 

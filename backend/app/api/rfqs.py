@@ -32,6 +32,7 @@ from app.schemas.rfqs import (
     BuyerRFQDetailResponse,
     BuyerRFQSummaryResponse,
     CreateRFQRequest,
+    NegotiateQuotationRequest,
     QuotationItemResponse,
     RFQInvitationResponse,
     RFQItemResponse,
@@ -99,6 +100,7 @@ def _build_rfq_detail(db: Session, rfq: RFQ) -> BuyerRFQDetailResponse:
                 supplier_id=q.supplier_id,
                 supplier_name=sup.name if sup else "Fournisseur",
                 supplier_slug=sup.slug if sup else "",
+                supplier_phone=sup.phone if sup else None,
                 supplier_verified=bool(sup and sup.verification_status == VerificationStatus.VERIFIED),
                 subtotal_ht=q.subtotal_ht,
                 delivery_fee=q.delivery_fee,
@@ -116,6 +118,9 @@ def _build_rfq_detail(db: Session, rfq: RFQ) -> BuyerRFQDetailResponse:
                     if sup and sup.commercial_terms
                     else None
                 ),
+                revision_count=q.revision_count,
+                buyer_negotiation_note=q.buyer_negotiation_note,
+                buyer_negotiation_at=q.buyer_negotiation_at,
                 status=q.status,
                 submitted_at=q.submitted_at,
                 items=[QuotationItemResponse.model_validate(it) for it in q.items],
@@ -415,6 +420,56 @@ def accept_quotation(
                 "/supplier/quotations",
             )
 
+    db.commit()
+    loaded = _load_buyer_rfq(db, quote.rfq_id, current_user.id)
+    return _build_rfq_detail(db, loaded)
+
+
+@router.post("/api/buyer/quotations/{quotation_id}/negotiate", response_model=BuyerRFQDetailResponse)
+def negotiate_quotation(
+    quotation_id: uuid.UUID,
+    payload: NegotiateQuotationRequest,
+    current_user: User = Depends(require_verified_email),
+    db: Session = Depends(get_db),
+):
+    """Send a negotiation / revision request to the supplier on a submitted quotation."""
+    quote = db.scalar(
+        select(Quotation)
+        .where(Quotation.id == quotation_id)
+        .options(selectinload(Quotation.rfq))
+    )
+    if not quote:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Devis introuvable.")
+    if quote.rfq.buyer_user_id != current_user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Action non autorisée.")
+    if quote.rfq.status in (RFQStatus.ACCEPTED, RFQStatus.CANCELLED, RFQStatus.CLOSED):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cette demande de devis est déjà clôturée.",
+        )
+    if quote.status != QuotationStatus.SUBMITTED:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Seul un devis en attente de décision peut être négocié.",
+        )
+
+    cleaned_note = payload.note.strip()
+    if len(cleaned_note) < 3:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Veuillez préciser votre proposition ou message de négociation.",
+        )
+
+    quote.buyer_negotiation_note = cleaned_note
+    quote.buyer_negotiation_at = datetime.now(timezone.utc)
+    _notify_supplier_members(
+        db,
+        quote.supplier_id,
+        "quotation_negotiation",
+        f"Demande de négociation : {quote.reference}",
+        f"{current_user.full_name} souhaite discuter ou réviser votre devis ({quote.rfq.reference}).",
+        f"/supplier/requests/{quote.rfq_id}",
+    )
     db.commit()
     loaded = _load_buyer_rfq(db, quote.rfq_id, current_user.id)
     return _build_rfq_detail(db, loaded)

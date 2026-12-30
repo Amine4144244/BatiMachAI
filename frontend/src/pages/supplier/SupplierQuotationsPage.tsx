@@ -16,6 +16,8 @@ interface SupplierQuotationItem {
   total_ttc: string;
   currency: string;
   delivery_lead_days: number | null;
+  revision_count?: number;
+  buyer_negotiation_note?: string | null;
   status: "submitted" | "accepted" | "declined" | "expired" | "withdrawn";
   submitted_at: string;
 }
@@ -83,7 +85,12 @@ export function SupplierQuotationsPage() {
                     return (
                       <tr key={q.id} className="bg-white hover:bg-tint/50 transition-colors">
                         <td className="px-4 py-3 font-mono font-semibold tabular-nums text-[#0C0600]">
-                          {q.reference}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span>{q.reference}</span>
+                            {(q.revision_count ?? 0) > 0 && (
+                              <Badge variant="neutral">v{(q.revision_count ?? 0) + 1}</Badge>
+                            )}
+                          </div>
                         </td>
                         <td className="px-4 py-3">
                           <Link
@@ -101,7 +108,14 @@ export function SupplierQuotationsPage() {
                           {q.total_ttc} {q.currency}
                         </td>
                         <td className="px-4 py-3">
-                          <Badge variant={meta.variant}>{meta.label}</Badge>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge variant={meta.variant}>{meta.label}</Badge>
+                            {q.status === "submitted" && q.buyer_negotiation_note && (
+                              <Link to={`/supplier/requests/${q.rfq_id}`}>
+                                <Badge variant="orange">Négociation</Badge>
+                              </Link>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );

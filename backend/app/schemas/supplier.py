@@ -202,6 +202,9 @@ class SupplierQuotationResponse(BaseModel):
     valid_until: date | None
     notes: str | None
     commercial_terms_snapshot: CommercialTerms | None = None
+    revision_count: int = 0
+    buyer_negotiation_note: str | None = None
+    buyer_negotiation_at: datetime | None = None
     status: QuotationStatus
     submitted_at: datetime
     items: list[dict]

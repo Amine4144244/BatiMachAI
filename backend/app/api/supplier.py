@@ -133,6 +133,9 @@ def _serialize_quotation(q: Quotation) -> SupplierQuotationResponse:
         commercial_terms_snapshot=normalize_commercial_terms(q.commercial_terms_snapshot)
         if q.commercial_terms_snapshot
         else None,
+        revision_count=q.revision_count,
+        buyer_negotiation_note=q.buyer_negotiation_note,
+        buyer_negotiation_at=q.buyer_negotiation_at,
         status=q.status,
         submitted_at=q.submitted_at,
         items=[
@@ -860,6 +863,88 @@ def list_supplier_quotations(
         .order_by(Quotation.submitted_at.desc())
     ).all()
     return [_serialize_quotation(q) for q in quotes]
+
+
+@router.put("/quotations/{quotation_id}", response_model=SupplierQuotationResponse)
+def revise_supplier_quotation(
+    quotation_id: uuid.UUID,
+    payload: SubmitQuotationRequest,
+    current_user: User = Depends(require_verified_supplier),
+    db: Session = Depends(get_db),
+):
+    """Revise a submitted quotation after phone or in-app negotiation with the buyer."""
+    sup = _resolve_supplier(db, current_user)
+    quote = db.scalar(
+        select(Quotation)
+        .where(Quotation.id == quotation_id, Quotation.supplier_id == sup.id)
+        .options(selectinload(Quotation.rfq), selectinload(Quotation.items))
+    )
+    if not quote:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Devis introuvable.")
+    if quote.status != QuotationStatus.SUBMITTED:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Seul un devis en attente de décision peut être révisé.",
+        )
+    if quote.rfq.status in (RFQStatus.ACCEPTED, RFQStatus.CANCELLED, RFQStatus.CLOSED):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Cette demande de devis est déjà clôturée.",
+        )
+
+    subtotal_ht, tax_amount, total_ttc, line_totals = calculate_quotation_totals(payload)
+    terms_obj = normalize_commercial_terms(sup.commercial_terms)
+
+    quote.subtotal_ht = subtotal_ht
+    quote.delivery_fee = payload.delivery_fee.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    quote.tax_rate = payload.tax_rate.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    quote.tax_amount = tax_amount
+    quote.total_ttc = total_ttc
+    quote.delivery_lead_days = payload.delivery_lead_days
+    quote.valid_until = payload.valid_until
+    quote.notes = payload.notes.strip() if payload.notes else None
+    quote.commercial_terms_snapshot = (
+        terms_obj.model_dump() if has_commercial_terms(terms_obj) else None
+    )
+    quote.revision_count = (quote.revision_count or 0) + 1
+    quote.submitted_at = datetime.now(timezone.utc)
+
+    for old_item in list(quote.items):
+        db.delete(old_item)
+    db.flush()
+
+    for idx, line in enumerate(payload.items):
+        db.add(
+            QuotationItem(
+                quotation_id=quote.id,
+                rfq_item_id=line.rfq_item_id,
+                product_id=line.product_id,
+                description=line.description.strip(),
+                quantity=line.quantity,
+                unit=line.unit.strip(),
+                unit_price=line.unit_price.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
+                line_total=line_totals[idx],
+            )
+        )
+
+    db.add(
+        Notification(
+            user_id=quote.rfq.buyer_user_id,
+            kind="quotation_revised",
+            title=f"Devis révisé : {quote.reference}",
+            body=f"{sup.name} a mis à jour son offre à {total_ttc} {quote.currency} TTC pour {quote.rfq.reference}.",
+            link_url=f"/app/rfqs/{quote.rfq_id}",
+        )
+    )
+    db.commit()
+
+    loaded = db.scalar(
+        select(Quotation)
+        .where(Quotation.id == quote.id)
+        .options(selectinload(Quotation.rfq), selectinload(Quotation.items))
+    )
+    assert loaded is not None
+    return _serialize_quotation(loaded)
 
 
 _MONTH_LABELS_FR = (

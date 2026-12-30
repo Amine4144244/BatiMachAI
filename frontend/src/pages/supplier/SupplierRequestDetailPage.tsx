@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Calendar, CheckCircle2, MapPin } from "lucide-react";
+import { ArrowLeft, Calendar, CheckCircle2, MapPin, MessageSquare, Pencil } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import { SupplierLayout } from "@/components/layout/SupplierLayout";
@@ -39,7 +39,20 @@ interface RequestDetail {
     currency: string;
     delivery_lead_days: number | null;
     valid_until: string | null;
+    notes: string | null;
+    revision_count?: number;
+    buyer_negotiation_note?: string | null;
+    buyer_negotiation_at?: string | null;
     status: string;
+    items: {
+      id: string;
+      rfq_item_id: string | null;
+      description: string;
+      quantity: number;
+      unit: string;
+      unit_price: number;
+      line_total: number;
+    }[];
   } | null;
 }
 
@@ -67,24 +80,48 @@ export function SupplierRequestDetailPage() {
   const [leadDays, setLeadDays] = useState("2");
   const [validUntil, setValidUntil] = useState("");
   const [notes, setNotes] = useState("");
+  const [isRevising, setIsRevising] = useState(false);
 
   useEffect(() => {
     if (!data) return;
-    setLines(
-      data.items.map((it) => ({
-        rfq_item_id: it.id,
-        description: it.product_name,
-        quantity: it.quantity,
-        unit: it.unit,
-        unit_price: "",
-      })),
-    );
+    const existing = data.existing_quotation;
+    if (existing && existing.items?.length) {
+      setLines(
+        existing.items.map((it) => ({
+          rfq_item_id: it.rfq_item_id || it.id,
+          description: it.description,
+          quantity: it.quantity,
+          unit: it.unit,
+          unit_price: String(it.unit_price),
+        })),
+      );
+      setDeliveryFee(String(existing.delivery_fee ?? "0"));
+      setTaxRate(String(existing.tax_rate ?? "20"));
+      setLeadDays(existing.delivery_lead_days !== null ? String(existing.delivery_lead_days) : "");
+      setValidUntil(existing.valid_until ?? "");
+      setNotes(existing.notes ?? "");
+    } else {
+      setLines(
+        data.items.map((it) => ({
+          rfq_item_id: it.id,
+          description: it.product_name,
+          quantity: it.quantity,
+          unit: it.unit,
+          unit_price: "",
+        })),
+      );
+    }
   }, [data]);
 
   const submitMutation = useMutation({
-    mutationFn: () =>
-      apiFetch(`/api/supplier/requests/${rfqId}/quotation`, {
-        method: "POST",
+    mutationFn: () => {
+      const existingId = isRevising ? data?.existing_quotation?.id : null;
+      const endpoint = existingId
+        ? `/api/supplier/quotations/${existingId}`
+        : `/api/supplier/requests/${rfqId}/quotation`;
+      const method = existingId ? "PUT" : "POST";
+      return apiFetch(endpoint, {
+        method,
         body: JSON.stringify({
           items: lines.map((l) => ({
             rfq_item_id: l.rfq_item_id,
@@ -99,8 +136,10 @@ export function SupplierRequestDetailPage() {
           valid_until: validUntil || null,
           notes: notes || null,
         }),
-      }),
+      });
+    },
     onSuccess: async () => {
+      setIsRevising(false);
       await queryClient.invalidateQueries({ queryKey: ["supplier", "request", rfqId] });
       await queryClient.invalidateQueries({ queryKey: ["supplier", "requests"] });
       await queryClient.invalidateQueries({ queryKey: ["supplier", "quotations"] });
@@ -183,39 +222,76 @@ export function SupplierRequestDetailPage() {
               </CardContent>
             </Card>
 
-            {data.existing_quotation ? (
+            {data.existing_quotation && !isRevising ? (
               <Card className="ring-success/35">
-                <CardHeader>
-                  <div className="flex items-center gap-2 text-sm font-bold text-success">
+                <CardHeader className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center gap-2 text-sm font-bold text-success">
                     <CheckCircle2 className="h-4 w-4" />
-                    Devis déjà soumis :{" "}
+                    Devis soumis :{" "}
                     <span className="font-mono">{data.existing_quotation.reference}</span>
+                    {(data.existing_quotation.revision_count ?? 0) > 0 && (
+                      <Badge variant="verified">
+                        Révisé v{(data.existing_quotation.revision_count ?? 0) + 1}
+                      </Badge>
+                    )}
                   </div>
+                  {data.existing_quotation.status === "submitted" &&
+                    data.rfq_status !== "accepted" &&
+                    data.rfq_status !== "cancelled" &&
+                    data.rfq_status !== "closed" && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setIsRevising(true)}
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                        Réviser le devis
+                      </Button>
+                    )}
                 </CardHeader>
-                <CardContent className="grid gap-3 sm:grid-cols-4 text-xs">
-                  <div>
-                    Sous-total HT :{" "}
-                    <strong className="tabular-nums text-[#0C0600]">
-                      {data.existing_quotation.subtotal_ht} {data.existing_quotation.currency}
-                    </strong>
-                  </div>
-                  <div>
-                    Livraison :{" "}
-                    <strong className="tabular-nums text-[#0C0600]">
-                      {data.existing_quotation.delivery_fee} {data.existing_quotation.currency}
-                    </strong>
-                  </div>
-                  <div>
-                    TVA ({data.existing_quotation.tax_rate}%) :{" "}
-                    <strong className="tabular-nums text-[#0C0600]">
-                      {data.existing_quotation.tax_amount} {data.existing_quotation.currency}
-                    </strong>
-                  </div>
-                  <div>
-                    Total TTC :{" "}
-                    <strong className="tabular-nums text-[#0C0600]">
-                      {data.existing_quotation.total_ttc} {data.existing_quotation.currency}
-                    </strong>
+                <CardContent className="space-y-4">
+                  {data.existing_quotation.buyer_negotiation_note && (
+                    <div className="rounded-xl bg-[#FDF1E8]/80 p-3.5 text-xs ring-1 ring-[#F6BE93] space-y-1">
+                      <div className="flex items-center gap-1.5 font-bold text-[#A7510F]">
+                        <MessageSquare className="h-3.5 w-3.5 text-[#EB7215]" />
+                        Demande de négociation de l&apos;acheteur
+                      </div>
+                      <p className="text-ink whitespace-pre-wrap">
+                        « {data.existing_quotation.buyer_negotiation_note} »
+                      </p>
+                      {data.existing_quotation.status === "submitted" && (
+                        <p className="text-[11px] text-[#A7510F]">
+                          Cliquez sur « Réviser le devis » pour mettre à jour vos prix après accord.
+                        </p>
+                      )}
+                    </div>
+                  )}
+                  <div className="grid gap-3 sm:grid-cols-4 text-xs">
+                    <div>
+                      Sous-total HT :{" "}
+                      <strong className="tabular-nums text-[#0C0600]">
+                        {data.existing_quotation.subtotal_ht} {data.existing_quotation.currency}
+                      </strong>
+                    </div>
+                    <div>
+                      Livraison :{" "}
+                      <strong className="tabular-nums text-[#0C0600]">
+                        {data.existing_quotation.delivery_fee} {data.existing_quotation.currency}
+                      </strong>
+                    </div>
+                    <div>
+                      TVA ({data.existing_quotation.tax_rate}%) :{" "}
+                      <strong className="tabular-nums text-[#0C0600]">
+                        {data.existing_quotation.tax_amount} {data.existing_quotation.currency}
+                      </strong>
+                    </div>
+                    <div>
+                      Total TTC :{" "}
+                      <strong className="tabular-nums text-[#0C0600]">
+                        {data.existing_quotation.total_ttc} {data.existing_quotation.currency}
+                      </strong>
+                    </div>
                   </div>
                 </CardContent>
               </Card>
@@ -227,12 +303,34 @@ export function SupplierRequestDetailPage() {
               </Card>
             ) : (
               <Card>
-                <CardHeader>
+                <CardHeader className="flex flex-wrap items-center justify-between gap-2">
                   <h2 className="font-heading text-lg font-bold text-[#0C0600]">
-                    Préparer et soumettre un devis
+                    {isRevising
+                      ? `Réviser le devis ${data.existing_quotation?.reference ?? ""}`
+                      : "Préparer et soumettre un devis"}
                   </h2>
+                  {isRevising && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setIsRevising(false)}
+                    >
+                      Annuler la révision
+                    </Button>
+                  )}
                 </CardHeader>
                 <CardContent>
+                  {isRevising && data.existing_quotation?.buyer_negotiation_note && (
+                    <div className="mb-4 rounded-xl bg-[#FDF1E8]/80 p-3.5 text-xs ring-1 ring-[#F6BE93] space-y-1">
+                      <div className="font-bold text-[#A7510F]">
+                        Message de négociation de l&apos;acheteur
+                      </div>
+                      <p className="text-ink whitespace-pre-wrap">
+                        « {data.existing_quotation.buyer_negotiation_note} »
+                      </p>
+                    </div>
+                  )}
                   <form onSubmit={handleSubmit} className="space-y-5">
                     <div className="space-y-3">
                       {lines.map((l, idx) => {
@@ -373,20 +471,34 @@ export function SupplierRequestDetailPage() {
                     )}
 
                     <div className="flex flex-wrap items-center justify-between gap-3">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        disabled={declineMutation.isPending}
-                        onClick={() => void declineMutation.mutate()}
-                      >
-                        Décliner la demande
-                      </Button>
+                      {isRevising ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() => setIsRevising(false)}
+                        >
+                          Annuler
+                        </Button>
+                      ) : (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          disabled={declineMutation.isPending}
+                          onClick={() => void declineMutation.mutate()}
+                        >
+                          Décliner la demande
+                        </Button>
+                      )}
                       <Button
                         type="submit"
                         variant="primary"
                         disabled={submitMutation.isPending}
                       >
-                        {submitMutation.isPending ? "Envoi..." : "Envoyer le devis"}
+                        {submitMutation.isPending
+                          ? "Enregistrement..."
+                          : isRevising
+                            ? "Envoyer le devis révisé"
+                            : "Envoyer le devis"}
                       </Button>
                     </div>
                   </form>

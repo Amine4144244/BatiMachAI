@@ -64,12 +64,17 @@ class QuotationItemResponse(BaseModel):
     line_total: Decimal
 
 
+class NegotiateQuotationRequest(BaseModel):
+    note: str = Field(min_length=3, max_length=1500)
+
+
 class BuyerQuotationResponse(BaseModel):
     id: uuid.UUID
     reference: str
     supplier_id: uuid.UUID
     supplier_name: str
     supplier_slug: str
+    supplier_phone: str | None = None
     supplier_verified: bool
     subtotal_ht: Decimal
     delivery_fee: Decimal
@@ -81,6 +86,9 @@ class BuyerQuotationResponse(BaseModel):
     valid_until: date | None
     notes: str | None
     commercial_terms_snapshot: CommercialTerms | None = None
+    revision_count: int = 0
+    buyer_negotiation_note: str | None = None
+    buyer_negotiation_at: datetime | None = None
     status: QuotationStatus
     submitted_at: datetime
     items: list[QuotationItemResponse]

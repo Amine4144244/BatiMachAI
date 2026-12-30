@@ -177,6 +177,9 @@ class Quotation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     valid_until: Mapped[date | None] = mapped_column(Date, nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     commercial_terms_snapshot: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    revision_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    buyer_negotiation_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    buyer_negotiation_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     status: Mapped[QuotationStatus] = mapped_column(
         Enum(
             QuotationStatus,
