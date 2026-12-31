@@ -23,6 +23,7 @@ from app.models.catalogue import (
 )
 from app.models.chat import Conversation, Message
 from app.models.identity import User, UserRole
+from app.models.operations import SupplierViewEvent
 from app.services.media import load_media_urls
 from app.services.category_images import category_image_url
 from app.core.cache import get, set
@@ -269,7 +270,11 @@ def list_suppliers(
 
 
 @router.get("/suppliers/{slug}", response_model=SupplierDetailPublic)
-def get_supplier_by_slug(slug: str, db: Session = Depends(get_db)):
+def get_supplier_by_slug(
+    slug: str,
+    product: uuid.UUID | None = Query(default=None),
+    db: Session = Depends(get_db),
+):
     supplier = db.scalar(
         select(Supplier)
         .where(Supplier.slug == slug, Supplier.is_active.is_(True))
@@ -286,6 +291,21 @@ def get_supplier_by_slug(slug: str, db: Session = Depends(get_db)):
         )
 
     active_products = [p for p in supplier.products if p.is_active]
+
+    # Record real profile (and optional cited-product) view telemetry safely.
+    try:
+        db.add(SupplierViewEvent(supplier_id=supplier.id, event_type="profile_view"))
+        if product is not None and any(p.id == product for p in active_products):
+            db.add(
+                SupplierViewEvent(
+                    supplier_id=supplier.id,
+                    product_id=product,
+                    event_type="product_view",
+                )
+            )
+        db.commit()
+    except Exception:
+        db.rollback()
     media_urls = load_media_urls(db, [supplier.logo_file_id, supplier.building_image_file_id,
                                       *(p.category.image_file_id for p in active_products)])
     categories_map: dict[str, Category] = {}

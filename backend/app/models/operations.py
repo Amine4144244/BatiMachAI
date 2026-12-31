@@ -47,3 +47,29 @@ class AuditLog(UUIDPrimaryKeyMixin, Base):
         server_default=func.now(),
         nullable=False,
     )
+
+
+class SupplierViewEvent(UUIDPrimaryKeyMixin, Base):
+    """Lightweight view telemetry for supplier profiles and catalogue products."""
+
+    __tablename__ = "supplier_view_events"
+
+    supplier_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("suppliers.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    product_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("products.id", ondelete="SET NULL"),
+        index=True,
+        nullable=True,
+    )
+    event_type: Mapped[str] = mapped_column(String(24), index=True, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        index=True,
+        nullable=False,
+    )

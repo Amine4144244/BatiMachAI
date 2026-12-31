@@ -13,7 +13,7 @@ from app.models.catalogue import (
 )
 from app.models.chat import Conversation, Message
 from app.models.identity import EmailVerificationToken, MediaFile, User, UserRole, UserSession
-from app.models.operations import AuditLog, Notification
+from app.models.operations import AuditLog, Notification, SupplierViewEvent
 from app.models.procurement import (
     InvitationStatus,
     Quotation,
@@ -52,6 +52,7 @@ __all__ = [
     "SupplierDeliveryZone",
     "SupplierDocument",
     "SupplierMember",
+    "SupplierViewEvent",
     "User",
     "UserRole",
     "UserSession",

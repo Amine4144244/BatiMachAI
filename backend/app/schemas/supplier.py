@@ -242,6 +242,43 @@ class SupplierOverviewResponse(BaseModel):
     recent_quotations: list[SupplierQuotationResponse]
 
 
+class KpiMetric(BaseModel):
+    value: int
+    previous_value: int | None = None
+    change_pct: float | None = None
+
+
+class ActivitySeriesPoint(BaseModel):
+    key: str
+    label: str
+    profile_views: int
+    quotation_requests: int
+
+
+class CategoryOption(BaseModel):
+    slug: str
+    name: str
+
+
+class ProductPerformancePoint(BaseModel):
+    product_id: uuid.UUID
+    name: str
+    category_slug: str
+    category_name: str
+    image_url: str | None = None
+    views: int
+    rfqs_count: int
+    accepted_quotations_count: int
+
+
+class ReturnReasonBreakdown(BaseModel):
+    incorrect_specifications: int = 0
+    incorrect_quantities: int = 0
+    damaged_products: int = 0
+    buyer_requirement_changes: int = 0
+    other: int = 0
+
+
 class MonthlyActivityPoint(BaseModel):
     month: str
     label: str
@@ -255,21 +292,59 @@ class CityDemandPoint(BaseModel):
     city: str
     invitations: int
     accepted: int
+    share_pct: float = 0.0
 
 
 class SupplierAnalyticsResponse(BaseModel):
+    supplier_name: str = ""
+    supplier_slug: str = ""
+    range_key: str = "30d"
+    period_start: date
+    period_end: date
+    period_label: str
+    comparison_label: str
+    view_tracking_active: bool = True
+    available_categories: list[CategoryOption] = Field(default_factory=list)
+
+    # Primary KPIs with period-over-period comparisons
+    profile_views: KpiMetric
+    quotation_requests: KpiMetric
+    responses_sent: KpiMetric
+    accepted_quotations_kpi: KpiMetric
+
+    # Time-series chart
+    activity_series: list[ActivitySeriesPoint] = Field(default_factory=list)
+
+    # RFQ & Quotation Performance
     total_invitations: int
+    awaiting_response_count: int = 0
     responded_invitations: int
     response_rate_pct: float
-    avg_response_hours: float | None
     submitted_quotations: int
     accepted_quotations: int
+    rejected_quotations: int = 0
+    expired_or_unanswered_count: int = 0
     conversion_rate_pct: float
     accepted_volume_mad: Decimal
+
+    # Response Performance
+    avg_response_hours: float | None
+    pending_rfqs_count: int = 0
+    on_time_quotations_count: int = 0
+    quotations_with_deadline_count: int = 0
+
+    # Product & Geographic Performance
+    product_performance: list[ProductPerformancePoint] = Field(default_factory=list)
+    top_cities: list[CityDemandPoint] = Field(default_factory=list)
+
+    # Returns & Cancellations
     total_returns: int = 0
     open_returns: int = 0
     resolved_returns: int = 0
+    cancellation_requests_count: int = 0
+    return_reasons: ReturnReasonBreakdown = Field(default_factory=ReturnReasonBreakdown)
+
+    # Auxiliary status breakdowns
     monthly_activity: list[MonthlyActivityPoint] = Field(default_factory=list)
     invitation_status_counts: dict[str, int] = Field(default_factory=dict)
     quotation_status_counts: dict[str, int] = Field(default_factory=dict)
-    top_cities: list[CityDemandPoint] = Field(default_factory=list)
